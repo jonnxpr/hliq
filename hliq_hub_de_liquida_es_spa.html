@@ -1664,6 +1664,21 @@
       return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(Number(v) || 0);
     }
 
+    function formatDateBR(isoStr) {
+      if (!isoStr) return '—';
+      const datePart = String(isoStr).slice(0, 10);
+      const m = datePart.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+      return m ? `${m[3]}/${m[2]}/${m[1]}` : String(isoStr);
+    }
+
+    function formatDateTimeBR(isoStr) {
+      if (!isoStr) return '—';
+      const s = String(isoStr);
+      const dateBR = formatDateBR(s);
+      const timePart = s.length >= 16 && s[10] === 'T' ? s.slice(11, 16) : '';
+      return timePart ? `${dateBR} ${timePart}` : dateBR;
+    }
+
     function nowTimeStr() {
       const d = new Date();
       return d.toTimeString().slice(0, 8);
@@ -2895,7 +2910,7 @@
                       ` : ''}
 
                       <div class="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-borderSubtle/70">
-                        <span class="text-[11px] text-slate-500">Vencimento: <strong class="font-mono">${o.dueDate}</strong> · Expira: <span class="font-mono">${o.expireAt.slice(11, 16)}</span></span>
+                        <span class="text-[11px] text-slate-500">Vencimento: <strong class="font-mono">${formatDateBR(o.dueDate)}</strong> · Expira: <span class="font-mono">${o.expireAt.slice(11, 16)}</span></span>
                         <div class="flex items-center gap-2">
                           ${o.flowStage === 'JANELA_AGENDAMENTO' ? `
                             <button onclick="dispatchOrderFromWindow('${o.obligationId}')" class="px-2.5 py-1 rounded-lg bg-royal-600 hover:bg-royal-500 text-white text-[11px] font-semibold cursor-pointer">Disparar Ordem →</button>
@@ -3131,7 +3146,7 @@
                             ${showCol('planId') ? `<div>Plano: <span class="font-mono">${o.planId}</span> v${o.planVersion}</div>` : ''}
                             ${showCol('direction') ? `<div>${labelDirection(o.direction)} · <span class="text-[10px]">${labelPattern(o.settlementPattern)}</span></div>` : ''}
                             ${showCol('references') ? `<div>Ref: <span class="font-mono">${o.references.businessReference}</span></div>` : ''}
-                            ${showCol('dates') ? `<div>Vencimento: <span class="font-mono">${o.dueDate}</span> · Limite: <span class="font-mono">${o.expireAt.slice(11, 16)}</span></div>` : ''}
+                            ${showCol('dates') ? `<div>Vencimento: <span class="font-mono">${formatDateBR(o.dueDate)}</span> · Limite: <span class="font-mono">${o.expireAt.slice(11, 16)}</span></div>` : ''}
                             ${showCol('scheme') ? `<div>Ordens disparadas: <strong>${o.orders.length}</strong> ${o.orders.length ? `(${o.orders.map(x => labelScheme(x.scheme)).join(' → ')})` : ''}</div>` : ''}
                           </div>
                         </div>
@@ -3174,7 +3189,7 @@
                       ${showCol('direction') ? `<td class="py-3 px-3 whitespace-nowrap">${renderDirectionBadge(o.direction)}<div class="text-[10px] text-slate-400 mt-0.5">${labelPattern(o.settlementPattern)}</div></td>` : ''}
                       ${showCol('parties') ? `<td class="py-3 px-3 whitespace-nowrap font-mono text-[11px]">${o.debtor.partyId} → ${o.creditor.partyId}</td>` : ''}
                       ${showCol('references') ? `<td class="py-3 px-3 font-mono whitespace-nowrap">${o.references.businessReference}</td>` : ''}
-                      ${showCol('dates') ? `<td class="py-3 px-3 font-mono whitespace-nowrap">${o.dueDate} <span class="text-slate-400">${o.expireAt.slice(11, 16)}</span></td>` : ''}
+                      ${showCol('dates') ? `<td class="py-3 px-3 font-mono whitespace-nowrap">${formatDateBR(o.dueDate)} <span class="text-slate-400">${o.expireAt.slice(11, 16)}</span></td>` : ''}
                       ${showCol('scheme') ? `<td class="py-3 px-3 whitespace-nowrap">${o.orders.length ? o.orders.map(x => `<span class="px-1.5 py-0.5 rounded bg-canvas border border-borderLight text-[10px] font-semibold mr-1">${labelScheme(x.scheme)}</span>`).join('') : '<span class="text-slate-400">—</span>'}</td>` : ''}
                       ${showCol('delay') ? `<td class="py-3 px-3 max-w-xs">${o.delay?.isDelayed ? `<span class="text-[11px] font-semibold ${o.delay.severity === 'danger' ? 'text-semRed-text' : 'text-semAmber-text'}">⚠ +${o.delay.minutesLate}m · ${escapeHtml(o.delay.reason)}</span>` : '<span class="text-semGreen-text font-semibold">No prazo</span>'}</td>` : ''}
                     </tr>
@@ -3231,7 +3246,7 @@
                         <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-canvas border border-borderLight text-slate-600">${p.segment}</span>
                       </div>
                       <div class="text-xs text-slate-500 mt-1">
-                        Responsável: <strong class="text-navy-900">${escapeHtml(labelProduct(id.owner.productId))}</strong> · Operador: <strong>${escapeHtml(labelOperator(id.owner.operatorId))}</strong> · Vigência desde <span class="font-mono">${id.effectivePeriod.from}</span>
+                        Responsável: <strong class="text-navy-900">${escapeHtml(labelProduct(id.owner.productId))}</strong> · Operador: <strong>${escapeHtml(labelOperator(id.owner.operatorId))}</strong> · Vigência desde <span class="font-mono">${formatDateBR(id.effectivePeriod.from)}</span>
                       </div>
                     </div>
                     <button onclick="store.update(s => s.selectedPlanJsonId = s.selectedPlanJsonId === '${id.planId}' ? null : '${id.planId}')" class="px-2.5 py-1 rounded-lg border border-borderLight text-[11px] font-semibold text-royal-600 hover:bg-royal-50 cursor-pointer shrink-0">
@@ -3364,7 +3379,7 @@
                         <span class="px-2 py-0.5 rounded bg-canvas border border-borderLight text-[10px] font-bold">${labelScheme(r.scheme)}</span>
                         <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${r.status === 'MATCHED' ? 'bg-semGreen-bg text-semGreen-text' : 'bg-semAmber-bg text-semAmber-text'}">${r.status === 'MATCHED' ? 'Identificado e Vinculado' : 'Sem Identificação'}</span>
                       </div>
-                      <div class="text-xs text-slate-500">Origem: <strong class="font-mono text-navy-900">${r.originParty}</strong> (${r.originAccount}) · Recebido às ${r.receivedAt.slice(11, 16)}</div>
+                      <div class="text-xs text-slate-500">Origem: <strong class="font-mono text-navy-900">${r.originParty}</strong> (${r.originAccount}) · Recebido em ${formatDateTimeBR(r.receivedAt)}</div>
                     </div>
                     <div class="flex items-center gap-3">
                       <span class="font-display font-bold text-sm text-navy-900 tabular-nums">${formatBRL(r.amount)}</span>
@@ -3495,8 +3510,8 @@
                   <div><span class="text-slate-400 block text-[10px]">Recebedor (Destino)</span><span class="font-mono">${o.creditor.partyId} (${o.creditor.accountId})</span></div>
                   <div><span class="text-slate-400 block text-[10px]">Referência do Contrato</span><span class="font-mono">${o.references.businessReference}</span></div>
                   <div><span class="text-slate-400 block text-[10px]">ID de Correlação</span><span class="font-mono">${o.references.correlationId}</span></div>
-                  <div><span class="text-slate-400 block text-[10px]">Data de Vencimento</span><span class="font-mono">${o.dueDate}</span></div>
-                  <div><span class="text-slate-400 block text-[10px]">Prazo Limite</span><span class="font-mono">${o.expireAt.replace('T', ' ').slice(0, 16)}</span></div>
+                  <div><span class="text-slate-400 block text-[10px]">Data de Vencimento</span><span class="font-mono">${formatDateBR(o.dueDate)}</span></div>
+                  <div><span class="text-slate-400 block text-[10px]">Prazo Limite</span><span class="font-mono">${formatDateTimeBR(o.expireAt)}</span></div>
                 </div>
               </div>
 
