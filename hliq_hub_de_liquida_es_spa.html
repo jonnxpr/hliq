@@ -121,7 +121,7 @@
     /* =========================================================================
        1. CATÁLOGO OFICIAL DE EVENTOS & ETAPAS (HLIQ · macro-visao.html)
        ========================================================================= */
-    const STORAGE_KEY = 'hliq_spa_v5_friendly_ui';
+    const STORAGE_KEY = 'hliq_spa_v6_desembolso_recebimento';
 
     const EVENT_CATALOG = {
       // 12 Eventos Públicos (cruzam a fronteira do HLIQ)
@@ -201,13 +201,13 @@
 
     // Etapas granulares para a tela Fluxo por Etapa & Readback
     const FLOW_STAGES = [
-      { id: 'RECEPCAO_VALIDACAO', phase: 'Matching', label: 'Recepção & Validação', desc: 'Recebe a obrigação e valida contra o plano e cadastro' },
-      { id: 'READBACK_PLANO', phase: 'Matching', label: 'Readback do Plano', desc: 'Aguarda confirmação do produto responsável antes de seguir', isReadback: true },
-      { id: 'CONFERENCIA_ALCADA', phase: 'Clearing', label: 'Recurso & Readback Alçada', desc: 'Confere saldo disponível e solicita aprovação de alçada ao produto', isReadback: true },
-      { id: 'JANELA_AGENDAMENTO', phase: 'Clearing', label: 'Janela / Horário de Corte', desc: 'Aguardando janela de processamento ou próximo dia útil' },
-      { id: 'EXECUCAO_PAYMENTS', phase: 'Settlement', label: 'Execução em Pagamentos', desc: 'Ordem de liquidação enviada; aguardando retorno do arranjo' },
-      { id: 'FAILOVER_RETRY', phase: 'Fails', label: 'Failover & Retentativa', desc: 'Falha no arranjo (Pix / TED) em nova tentativa ou troca de meio' },
-      { id: 'DESFECHO', phase: 'Settlement', label: 'Confirmadas / Encerradas', desc: 'Obrigações liquidadas, não liquidadas ou canceladas' },
+      { id: 'RECEPCAO_VALIDACAO', phase: 'Matching', label: 'Recepção & Identificação', desc: 'Recebe desembolsos e identifica recebimentos (inclusive Conta Reserva) contra o plano', flowHint: 'Desembolso & Recebimento' },
+      { id: 'READBACK_PLANO', phase: 'Matching', label: 'Readback do Plano', desc: 'Aguarda confirmação do produto responsável antes de seguir', isReadback: true, flowHint: 'Desembolso & Recebimento' },
+      { id: 'CONFERENCIA_ALCADA', phase: 'Clearing', label: 'Recurso & Readback Alçada', desc: 'Para desembolsos: confere saldo disponível e solicita aprovação de alçada ao produto', isReadback: true, flowHint: 'Desembolso' },
+      { id: 'JANELA_AGENDAMENTO', phase: 'Clearing', label: 'Janela / Horário de Corte', desc: 'Desembolsos aguardando janela de processamento ou próximo dia útil', flowHint: 'Desembolso' },
+      { id: 'EXECUCAO_PAYMENTS', phase: 'Settlement', label: 'Execução em Pagamentos', desc: 'Ordens de desembolso enviadas ao executor e confirmação de recebimentos', flowHint: 'Desembolso & Recebimento' },
+      { id: 'FAILOVER_RETRY', phase: 'Fails', label: 'Failover & Retentativa', desc: 'Falha no arranjo (Pix / TED) em nova tentativa ou troca de meio', flowHint: 'Desembolso' },
+      { id: 'DESFECHO', phase: 'Settlement', label: 'Confirmadas / Encerradas', desc: 'Desembolsos efetivados, recebimentos identificados ou encerrados sem liquidação', flowHint: 'Desembolso & Recebimento' },
     ];
 
     const STATUS_META = {
@@ -733,10 +733,66 @@
             { orderId: 'ORD-STR-9021', attempt: 1, scheme: 'STR', sentAt: '10:12:40', status: 'PAYMENT_RECEIVED', detail: 'Recebimento identificado e liquidado via STR' },
           ],
           events: [
-            { ts: '10:12:00', name: 'OBLIGATION_REGISTERED', detail: 'Obrigação a receber registrada' },
-            { ts: '10:12:40', name: 'PAYMENT_RECEIVED', detail: 'Entrada confirmada via STR' },
-            { ts: '10:12:41', name: 'PAYMENT_MATCHED', detail: 'Entrada casada com OBL-01JCVU2W7M99OK10' },
-            { ts: '10:12:42', name: 'OBLIGATION_SETTLED', detail: 'Liquidação confirmada e publicada' },
+            { ts: '10:12:00', name: 'OBLIGATION_REGISTERED', detail: 'Obrigação de recebimento registrada' },
+            { ts: '10:12:40', name: 'PAYMENT_RECEIVED', detail: 'Entrada confirmada via TED / STR' },
+            { ts: '10:12:41', name: 'PAYMENT_MATCHED', detail: 'Entrada vinculada a OBL-01JCVU2W7M99OK10' },
+            { ts: '10:12:42', name: 'OBLIGATION_SETTLED', detail: 'Recebimento confirmado e publicado' },
+          ],
+        },
+        {
+          obligationId: 'OBL-01JCVU8K1P44IN11',
+          planId: 'PLN-COBRANCA',
+          planVersion: 1,
+          segment: 'Varejo',
+          owner: { productId: 'COBRANCA', operatorId: 'BV-COBRANCA' },
+          direction: 'CASHIN',
+          settlementPattern: 'IDENTIFIED_RECEIPTS',
+          amount: { value: 18750.0, currency: 'BRL' },
+          debtor: { partyId: 'CUSTOMER-712', accountId: 'ACC-EXT-341-662' },
+          creditor: { partyId: 'BV-COBRANCA', accountId: 'ACC-RESERVA-BOLSÃO' },
+          references: { businessReference: 'PARC-2026-71209', correlationId: 'CORR-712' },
+          dueDate: '2026-12-03',
+          expireAt: '2026-12-03T17:30:00-03:00',
+          createdAt: '2026-12-03T09:45:00-03:00',
+          phase: 'Matching',
+          flowStage: 'RECEPCAO_VALIDACAO',
+          status: 'REGISTERED',
+          readback: { state: 'NONE', type: null, requestedEvent: null, requestedAt: null, message: '' },
+          delay: { isDelayed: true, severity: 'warning', reason: 'Recebimento via TED / STR na Conta Reserva sem identificação automática há 36 min', minutesLate: 36, affectedScheme: 'STR' },
+          orders: [],
+          events: [
+            { ts: '09:45:00', name: 'OBLIGATION_REGISTERED', detail: 'Obrigação de recebimento registrada aguardando entrada' },
+            { ts: '11:30:12', name: 'PAYMENT_RECEIVED', detail: 'Entrada recebida na Conta Reserva sem referência automática' },
+          ],
+        },
+        {
+          obligationId: 'OBL-01JCVV3M9R77IN12',
+          planId: 'PLN-CONSIGNADO',
+          planVersion: 1,
+          segment: 'Varejo',
+          owner: { productId: 'CONSIGNADO', operatorId: 'BV-CREDITO' },
+          direction: 'CASHIN',
+          settlementPattern: 'IDENTIFIED_RECEIPTS',
+          amount: { value: 312400.0, currency: 'BRL' },
+          debtor: { partyId: 'CONVENIO-INSS-01', accountId: 'ACC-PIX-001-902' },
+          creditor: { partyId: 'BV-CREDITO', accountId: 'ACC-RECEB-CONSIG' },
+          references: { businessReference: 'LOTE-CONSIG-2026-12', correlationId: 'CORR-912' },
+          dueDate: '2026-12-03',
+          expireAt: '2026-12-03T17:00:00-03:00',
+          createdAt: '2026-12-03T10:40:00-03:00',
+          phase: 'Settlement',
+          flowStage: 'DESFECHO',
+          status: 'SETTLED',
+          readback: { state: 'NONE', type: null, requestedEvent: null, requestedAt: null, message: '' },
+          delay: { isDelayed: false, severity: 'none', reason: '', minutesLate: 0, affectedScheme: null },
+          orders: [
+            { orderId: 'REC-PIX-9055', attempt: 1, scheme: 'PIX', sentAt: '10:40:18', status: 'PAYMENT_RECEIVED', detail: 'Recebimento de lote identificado e liquidado via Pix' },
+          ],
+          events: [
+            { ts: '10:40:00', name: 'OBLIGATION_REGISTERED', detail: 'Recebimento de lote Consignado registrado' },
+            { ts: '10:40:18', name: 'PAYMENT_RECEIVED', detail: 'Entrada recebida via Pix' },
+            { ts: '10:40:19', name: 'PAYMENT_MATCHED', detail: 'Recebimento identificado automaticamente' },
+            { ts: '10:40:20', name: 'OBLIGATION_SETTLED', detail: 'Recebimento liquidado e publicado para Consignado' },
           ],
         },
       ];
@@ -765,6 +821,17 @@
           matchedObligationId: null,
           segment: 'Varejo',
         },
+        {
+          entryId: 'RES-2026-003',
+          receivedAt: '2026-12-03T11:30:12-03:00',
+          scheme: 'STR',
+          amount: 18750.0,
+          originParty: 'CUSTOMER-712',
+          originAccount: 'ACC-EXT-341-662',
+          status: 'UNIDENTIFIED',
+          matchedObligationId: null,
+          segment: 'Varejo',
+        },
       ];
 
       const eventBus = [
@@ -780,6 +847,7 @@
       return {
         activeRoute: 'dashboard',
         segmentFilter: 'Todos',
+        directionFilter: 'ALL',
         searchQuery: '',
         // Fluxo por Etapa & Readback
         selectedOwner: 'ALL',
@@ -794,6 +862,7 @@
         showColumnPicker: false,
         // Visão Executiva (Gráficos)
         dashboardChartMetric: 'count',
+        dashboardChartSplit: 'health',
         dashboardFocusProduct: null,
         // Planos
         selectedPlanJsonId: null,
@@ -874,6 +943,13 @@
       return `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold border ${toneClasses(m.tone)}">${escapeHtml(m.label)}</span>`;
     }
 
+    function renderDirectionBadge(direction) {
+      if (direction === 'CASHIN') {
+        return `<span title="Entrada (Cash-in)" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-teal-50 text-teal-700 border border-teal-600/25">↙ Recebimento</span>`;
+      }
+      return `<span title="Saída (Cash-out)" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-navy-800 border border-navy-800/20">↗ Desembolso</span>`;
+    }
+
     function renderReadbackBadge(rb) {
       if (!rb || rb.state === 'NONE') return '';
       if (rb.state === 'PENDING') {
@@ -936,9 +1012,11 @@
       const q = (state.searchQuery || '').trim().toLowerCase();
       return obligations.filter(o => {
         if (state.segmentFilter !== 'Todos' && o.segment !== state.segmentFilter) return false;
+        if (state.directionFilter && state.directionFilter !== 'ALL' && o.direction !== state.directionFilter) return false;
         if (!q) return true;
         const hay = [
           o.obligationId, o.planId, o.owner.productId, o.owner.operatorId,
+          labelProduct(o.owner.productId), labelDirection(o.direction), labelPattern(o.settlementPattern),
           o.references.businessReference, o.references.correlationId,
           o.debtor.partyId, o.creditor.partyId, o.status, o.delay?.reason || '',
         ].join(' ').toLowerCase();
@@ -1280,10 +1358,27 @@
           <header class="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-borderLight px-6 py-3 flex flex-wrap items-center justify-between gap-3">
             <div class="flex items-center gap-3 flex-1 min-w-[260px]">
               <!-- Segment filter -->
-              <div class="inline-flex rounded-xl bg-canvas p-1 border border-borderLight">
+              <div class="inline-flex rounded-xl bg-canvas p-1 border border-borderLight shrink-0">
                 ${['Todos', 'Atacado', 'Varejo'].map(seg => `
                   <button onclick="store.update(s => s.segmentFilter = '${seg}')" class="px-3 py-1 rounded-lg text-xs font-semibold transition cursor-pointer ${state.segmentFilter === seg ? 'bg-navy-900 text-white shadow-xs' : 'text-slate-600 hover:text-navy-900'}">${seg}</button>
                 `).join('')}
+              </div>
+
+              <!-- Direction filter: Desembolsos vs Recebimentos -->
+              <div class="inline-flex rounded-xl bg-canvas p-1 border border-borderLight shrink-0">
+                ${[
+                  { id: 'ALL', label: 'Todos Fluxos' },
+                  { id: 'CASHOUT', label: '↗ Desembolsos' },
+                  { id: 'CASHIN', label: '↙ Recebimentos' },
+                ].map(dir => {
+                  const active = (state.directionFilter || 'ALL') === dir.id;
+                  const activeCls = dir.id === 'CASHIN'
+                    ? 'bg-teal-600 text-white shadow-xs'
+                    : dir.id === 'CASHOUT'
+                      ? 'bg-navy-800 text-white shadow-xs'
+                      : 'bg-navy-900 text-white shadow-xs';
+                  return `<button onclick="store.update(s => s.directionFilter = '${dir.id}')" class="px-3 py-1 rounded-lg text-xs font-semibold transition cursor-pointer ${active ? activeCls : 'text-slate-600 hover:text-navy-900'}">${dir.label}</button>`;
+                }).join('')}
               </div>
 
               <!-- Search -->
@@ -1338,21 +1433,31 @@
       return formatBRL(n);
     }
 
-    function renderPlanObligationsChart(plans, obls, metric) {
+    const DIRECTION_BUCKETS = [
+      { id: 'CASHOUT', label: 'Desembolso (Saída)', short: '↗ Desembolso', color: '#1B2A6B', bgClass: 'bg-navy-800' },
+      { id: 'CASHIN', label: 'Recebimento (Entrada)', short: '↙ Recebimento', color: '#0D9488', bgClass: 'bg-teal-600' },
+    ];
+
+    function renderPlanObligationsChart(plans, obls, metric, splitMode) {
       const rows = plans.map(p => {
         const planId = p.identification.planId;
         const productId = p.identification.owner.productId;
         const linked = obls.filter(o => o.planId === planId);
         const counts = { settled: 0, active: 0, attention: 0, blocked: 0 };
         const vols = { settled: 0, active: 0, attention: 0, blocked: 0 };
+        const dirCounts = { CASHOUT: 0, CASHIN: 0 };
+        const dirVols = { CASHOUT: 0, CASHIN: 0 };
         linked.forEach(o => {
           const b = classifyObligationHealth(o);
           counts[b] += 1;
           vols[b] += o.amount.value;
+          const dKey = o.direction === 'CASHIN' ? 'CASHIN' : 'CASHOUT';
+          dirCounts[dKey] += 1;
+          dirVols[dKey] += o.amount.value;
         });
         const totalCount = linked.length;
         const totalVol = linked.reduce((a, o) => a + o.amount.value, 0);
-        return { planId, productId, segment: p.segment, counts, vols, totalCount, totalVol };
+        return { planId, productId, segment: p.segment, counts, vols, dirCounts, dirVols, totalCount, totalVol };
       }).sort((a, b) => metric === 'volume' ? (b.totalVol - a.totalVol) : (b.totalCount - a.totalCount || b.totalVol - a.totalVol));
 
       const maxMetric = Math.max(...rows.map(r => metric === 'volume' ? r.totalVol : r.totalCount), 1);
@@ -1362,15 +1467,20 @@
         return `<div class="py-10 text-center text-xs text-slate-400">Nenhum plano de liquidação para o segmento filtrado.</div>`;
       }
 
+      const activeBuckets = splitMode === 'direction' ? DIRECTION_BUCKETS : HEALTH_BUCKETS;
+
       return `
         <div class="space-y-3.5">
           ${rows.map(r => {
             const val = metric === 'volume' ? r.totalVol : r.totalCount;
             const sharePct = grandTotal > 0 ? Math.round((val / grandTotal) * 100) : 0;
-            // Escala visual harmoniosa: garante visibilidade mínima para planos com valor > 0 mesmo quando há grande amplitude em R$
             const rawBarPct = maxMetric > 0 ? (val / maxMetric) * 100 : 0;
             const barWidthPct = val === 0 ? 0 : (metric === 'volume' ? Math.max(12, Math.round(Math.pow(val / maxMetric, 0.38) * 100)) : Math.max(10, Math.round(rawBarPct)));
-            const dist = metric === 'volume' ? r.vols : r.counts;
+            const dist = splitMode === 'direction'
+              ? (metric === 'volume' ? r.dirVols : r.dirCounts)
+              : (metric === 'volume' ? r.vols : r.counts);
+            const countMap = splitMode === 'direction' ? r.dirCounts : r.counts;
+            const volMap = splitMode === 'direction' ? r.dirVols : r.vols;
 
             return `
               <div onclick="store.update(s => { s.activeRoute='esteira'; s.esteiraOwnerFilter='${r.productId}'; s.esteiraPreset='all'; }); window.location.hash='#/esteira';" class="group rounded-xl p-2.5 -mx-2.5 hover:bg-royal-50/70 transition cursor-pointer">
@@ -1395,19 +1505,26 @@
                     <div class="h-full w-full flex items-center pl-2 text-[9px] text-slate-400">Sem obrigações no filtro</div>
                   ` : `
                     <div class="h-full flex rounded-full overflow-hidden transition-all duration-300" style="width: ${barWidthPct}%">
-                      ${HEALTH_BUCKETS.map(b => {
+                      ${activeBuckets.map(b => {
                         const segVal = dist[b.id];
                         if (!segVal) return '';
                         const segPct = (segVal / val) * 100;
-                        const tip = `${b.label}: ${r.counts[b.id]} obrigação(ões) · ${formatBRL(r.vols[b.id])}`;
+                        const tip = `${b.label}: ${countMap[b.id]} obrigação(ões) · ${formatBRL(volMap[b.id])}`;
                         return `<div title="${escapeHtml(tip)}" class="h-full ${b.bgClass} first:rounded-l-full last:rounded-r-full border-r border-white/40 last:border-r-0" style="width: ${segPct}%"></div>`;
                       }).join('')}
                     </div>
                   `}
                 </div>
 
-                <div class="mt-1 flex items-center justify-between text-[10px] text-slate-400">
-                  <span>${r.segment} · ${sharePct}% do total em ${metric === 'volume' ? 'volume' : 'quantidade'}</span>
+                <div class="mt-1 flex flex-wrap items-center justify-between gap-1 text-[10px] text-slate-400">
+                  <div class="flex items-center gap-2">
+                    <span>${r.segment} · ${sharePct}%</span>
+                    ${r.totalCount > 0 ? `
+                      <span class="text-slate-300">·</span>
+                      <span class="text-navy-800/80 font-medium">${r.dirCounts.CASHOUT} desemb.</span>
+                      <span class="text-teal-700 font-medium">${r.dirCounts.CASHIN} receb.</span>
+                    ` : ''}
+                  </div>
                   <div class="flex items-center gap-2">
                     ${r.counts.attention > 0 ? `<span class="text-semAmber-text font-semibold">${r.counts.attention} aguard./retry</span>` : ''}
                     ${r.counts.blocked > 0 ? `<span class="text-semRed-text font-semibold">${r.counts.blocked} bloq./falha</span>` : ''}
@@ -1653,12 +1770,17 @@
     function renderDashboardView(state) {
       const obls = filterByGlobal(state.obligations, state);
       const segPlans = state.plans.filter(p => state.segmentFilter === 'Todos' || p.segment === state.segmentFilter);
-      const totalVol = obls.reduce((acc, o) => acc + o.amount.value, 0);
-      const settled = obls.filter(o => o.status === 'SETTLED');
+      const cashOuts = obls.filter(o => o.direction === 'CASHOUT');
+      const cashIns = obls.filter(o => o.direction === 'CASHIN');
+      const outVol = cashOuts.reduce((acc, o) => acc + o.amount.value, 0);
+      const inVol = cashIns.reduce((acc, o) => acc + o.amount.value, 0);
+      const outSettled = cashOuts.filter(o => o.status === 'SETTLED').length;
+      const inSettled = cashIns.filter(o => o.status === 'SETTLED').length;
       const pendingRb = obls.filter(o => o.readback?.state === 'PENDING');
       const blockedRb = obls.filter(o => o.readback?.state === 'NOT_SETTLED');
       const delayed = obls.filter(o => o.delay?.isDelayed);
       const metric = state.dashboardChartMetric || 'count';
+      const splitMode = state.dashboardChartSplit || 'health';
       const focusProduct = state.dashboardFocusProduct && segPlans.some(p => p.identification.owner.productId === state.dashboardFocusProduct)
         ? state.dashboardFocusProduct
         : null;
@@ -1668,17 +1790,25 @@
         return {
           ...p,
           count: list.length,
+          outCount: list.filter(o => o.direction === 'CASHOUT').length,
+          inCount: list.filter(o => o.direction === 'CASHIN').length,
           vol: list.reduce((a, b) => a + b.amount.value, 0),
           delayed: list.filter(o => o.delay?.isDelayed).length,
         };
       });
+
+      const dirLabel = state.directionFilter === 'CASHOUT'
+        ? 'Desembolsos'
+        : state.directionFilter === 'CASHIN'
+          ? 'Recebimentos'
+          : 'Desembolsos & Recebimentos';
 
       return `
         <div class="space-y-6">
           <div class="flex flex-wrap items-end justify-between gap-4">
             <div>
               <h1 class="font-display font-bold text-2xl text-navy-900">Visão Executiva — Hub de Liquidações</h1>
-              <p class="text-xs text-slate-500 mt-0.5">Orquestração de obrigações financeiras (Atacado & Varejo) · Segmento: <strong>${state.segmentFilter}</strong></p>
+              <p class="text-xs text-slate-500 mt-0.5">Orquestração de <strong>${dirLabel}</strong> (Atacado & Varejo) · Segmento: <strong>${state.segmentFilter}</strong> · ${segPlans.length} planos ativos</p>
             </div>
             <div class="flex items-center gap-2">
               <button onclick="navigate('fluxo')" class="px-3.5 py-2 rounded-xl bg-navy-900 hover:bg-navy-800 text-white text-xs font-semibold transition cursor-pointer">
@@ -1687,12 +1817,24 @@
             </div>
           </div>
 
-          <!-- 4 KPI Cards (sem overflow) -->
+          <!-- 4 KPI Cards (Desembolsos e Recebimentos separados com clareza) -->
           <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-            <div class="bg-white rounded-2xl border border-borderLight p-4 shadow-card">
-              <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Volume em Obrigações</div>
-              <div class="font-display font-bold text-xl xl:text-2xl text-navy-900 tabular-nums mt-1.5 truncate" title="${formatBRL(totalVol)}">${formatBRL(totalVol)}</div>
-              <div class="text-xs text-slate-500 mt-1">${obls.length} obrigações (${settled.length} liquidadas)</div>
+            <div onclick="store.update(s => s.directionFilter = s.directionFilter === 'CASHOUT' ? 'ALL' : 'CASHOUT')" class="bg-white rounded-2xl border ${state.directionFilter === 'CASHOUT' ? 'border-navy-800 ring-2 ring-navy-800/15' : 'border-borderLight hover:border-navy-800/40'} p-4 shadow-card transition cursor-pointer">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Desembolsos (Saídas)</span>
+                <span class="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-navy-800">↗ Saída</span>
+              </div>
+              <div class="font-display font-bold text-xl xl:text-2xl text-navy-900 tabular-nums mt-1.5 truncate" title="${formatBRL(outVol)}">${formatBRL(outVol)}</div>
+              <div class="text-xs text-slate-500 mt-1">${cashOuts.length} obrigação(ões) · ${outSettled} liquidada(s)</div>
+            </div>
+
+            <div onclick="store.update(s => s.directionFilter = s.directionFilter === 'CASHIN' ? 'ALL' : 'CASHIN')" class="bg-white rounded-2xl border ${state.directionFilter === 'CASHIN' ? 'border-teal-600 ring-2 ring-teal-600/15' : 'border-borderLight hover:border-teal-600/40'} p-4 shadow-card transition cursor-pointer">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Recebimentos (Entradas)</span>
+                <span class="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-teal-50 text-teal-700">↙ Entrada</span>
+              </div>
+              <div class="font-display font-bold text-xl xl:text-2xl text-teal-700 tabular-nums mt-1.5 truncate" title="${formatBRL(inVol)}">${formatBRL(inVol)}</div>
+              <div class="text-xs text-slate-500 mt-1">${cashIns.length} obrigação(ões) · ${inSettled} identificada(s)</div>
             </div>
 
             <div onclick="store.update(s => { s.activeRoute='fluxo'; s.readbackFilter='PENDING'; }); window.location.hash='#/fluxo';" class="bg-white rounded-2xl border border-borderLight p-4 shadow-card hover:border-semAmber-text/50 transition cursor-pointer">
@@ -1709,12 +1851,6 @@
               <div class="font-display font-bold text-2xl text-semRed-text tabular-nums mt-1.5">${delayed.length}</div>
               <div class="text-xs text-slate-500 mt-1">${blockedRb.length} bloqueada(s) no readback</div>
             </div>
-
-            <div onclick="navigate('planos')" class="bg-white rounded-2xl border border-borderLight p-4 shadow-card hover:border-royal-600/50 transition cursor-pointer">
-              <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Planos Ativos (Onboarding)</div>
-              <div class="font-display font-bold text-2xl text-navy-900 tabular-nums mt-1.5">${state.plans.length}</div>
-              <div class="text-xs text-slate-500 mt-1">${getUniqueOwners(state).length} responsáveis configurados</div>
-            </div>
           </div>
 
           <!-- Distribuição na Esteira de Obrigações (4 Fases Operacionais - sem Onboarding) -->
@@ -1722,7 +1858,7 @@
             <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
               <div>
                 <h2 class="font-display font-bold text-base text-navy-900">Esteira Operacional de Obrigações (4 Fases)</h2>
-                <p class="text-xs text-slate-500">Onboarding ocorre no cadastro de <strong>Planos de Liquidação</strong>; as obrigações percorrem Matching → Clearing → Settlement → Fails.</p>
+                <p class="text-xs text-slate-500">Desembolsos percorrem Matching → Clearing → Settlement (e Fails em exceção); Recebimentos são identificados no Matching e confirmados no Settlement.</p>
               </div>
               <button onclick="navigate('esteira')" class="text-xs font-semibold text-royal-600 hover:underline cursor-pointer">Abrir Esteira & Obrigações →</button>
             </div>
@@ -1734,7 +1870,12 @@
                     <span class="px-2 py-0.5 rounded-full text-xs font-bold bg-royal-100 text-royal-600">${p.count}</span>
                   </div>
                   <div class="font-display font-bold text-lg text-navy-900 tabular-nums mt-2 truncate" title="${formatBRL(p.vol)}">${formatBRL(p.vol)}</div>
-                  <p class="text-[11px] text-slate-500 mt-1">${p.subtitle}</p>
+                  <div class="flex items-center gap-2 mt-1 text-[10px] font-semibold">
+                    <span class="text-navy-800">↗ ${p.outCount} desemb.</span>
+                    <span class="text-slate-300">·</span>
+                    <span class="text-teal-700">↙ ${p.inCount} receb.</span>
+                  </div>
+                  <p class="text-[11px] text-slate-500 mt-1.5">${p.subtitle}</p>
                   <div class="mt-2.5 flex items-center justify-between text-[10px]">
                     <span class="text-slate-400 font-medium">${p.bian}</span>
                     ${p.delayed > 0 ? `<span class="font-bold text-semRed-text">${p.delayed} com atraso</span>` : `<span class="text-semGreen-text font-semibold">Em dia</span>`}
@@ -1752,17 +1893,25 @@
                 <div class="flex flex-wrap items-start justify-between gap-2">
                   <div>
                     <h2 class="font-display font-bold text-base text-navy-900">Obrigações × Planos de Liquidação</h2>
-                    <p class="text-xs text-slate-500">Distribuição por plano e situação real das obrigações.</p>
-                  </div>
-                  <div class="inline-flex rounded-xl bg-canvas p-0.5 border border-borderLight shrink-0">
-                    <button onclick="store.update(s => s.dashboardChartMetric = 'count')" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer transition ${metric === 'count' ? 'bg-navy-900 text-white' : 'text-slate-600 hover:text-navy-900'}">Quantidade</button>
-                    <button onclick="store.update(s => s.dashboardChartMetric = 'volume')" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer transition ${metric === 'volume' ? 'bg-navy-900 text-white' : 'text-slate-600 hover:text-navy-900'}">Volume (R$)</button>
+                    <p class="text-xs text-slate-500">Distribuição por plano, situação real e composição de Desembolsos e Recebimentos.</p>
                   </div>
                 </div>
 
-                <!-- Legenda das situações -->
+                <!-- Controles compactos: Agrupamento + Métrica -->
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div class="inline-flex rounded-xl bg-canvas p-0.5 border border-borderLight">
+                    <button onclick="store.update(s => s.dashboardChartSplit = 'health')" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer transition ${splitMode === 'health' ? 'bg-royal-600 text-white' : 'text-slate-600 hover:text-navy-900'}">Por Situação</button>
+                    <button onclick="store.update(s => s.dashboardChartSplit = 'direction')" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer transition ${splitMode === 'direction' ? 'bg-royal-600 text-white' : 'text-slate-600 hover:text-navy-900'}">Desembolso × Recebimento</button>
+                  </div>
+                  <div class="inline-flex rounded-xl bg-canvas p-0.5 border border-borderLight">
+                    <button onclick="store.update(s => s.dashboardChartMetric = 'count')" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer transition ${metric === 'count' ? 'bg-navy-900 text-white' : 'text-slate-600 hover:text-navy-900'}">Qtd</button>
+                    <button onclick="store.update(s => s.dashboardChartMetric = 'volume')" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer transition ${metric === 'volume' ? 'bg-navy-900 text-white' : 'text-slate-600 hover:text-navy-900'}">R$</button>
+                  </div>
+                </div>
+
+                <!-- Legenda dinâmica -->
                 <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-slate-500 pb-2 border-b border-borderSubtle">
-                  ${HEALTH_BUCKETS.map(b => `
+                  ${(splitMode === 'direction' ? DIRECTION_BUCKETS : HEALTH_BUCKETS).map(b => `
                     <span class="inline-flex items-center gap-1.5">
                       <span class="w-2 h-2 rounded-full ${b.bgClass}"></span>
                       <span>${b.short}</span>
@@ -1770,7 +1919,7 @@
                   `).join('')}
                 </div>
 
-                ${renderPlanObligationsChart(segPlans, obls, metric)}
+                ${renderPlanObligationsChart(segPlans, obls, metric, splitMode)}
               </div>
             </section>
 
@@ -1886,6 +2035,7 @@
                         <span class="px-2 py-0.5 rounded-full text-xs font-bold ${selected ? 'bg-royal-600 text-white' : 'bg-white border border-borderLight text-navy-900'}">${list.length}</span>
                       </div>
                       <div class="font-display font-bold text-xs mt-1.5 leading-snug">${st.label}</div>
+                      ${st.flowHint ? `<div class="text-[9px] mt-0.5 ${selected ? 'text-blue-200/80' : 'text-slate-400'}">${st.flowHint}</div>` : ''}
                     </div>
                     <div class="mt-2 flex flex-wrap gap-1">
                       ${st.isReadback ? `<span class="text-[9px] font-bold px-1.5 py-0.5 rounded ${selected ? 'bg-white/15 text-blue-100' : 'bg-royal-100 text-royal-600'}">Readback</span>` : ''}
@@ -1929,8 +2079,11 @@
                             <span class="px-2 py-0.5 rounded bg-white border border-borderLight text-[10px] font-semibold text-navy-900">${escapeHtml(labelProduct(o.owner.productId))}</span>
                             <span class="text-[11px] text-slate-500 font-mono">${o.planId}</span>
                           </div>
-                          <div class="text-xs text-slate-600 mt-1">
-                            <strong>${labelDirection(o.direction)}</strong> · ${labelPattern(o.settlementPattern)} · Ref: <span class="font-mono">${o.references.businessReference}</span>
+                          <div class="flex flex-wrap items-center gap-1.5 mt-1.5 text-xs text-slate-600">
+                            ${renderDirectionBadge(o.direction)}
+                            <span>${labelPattern(o.settlementPattern)}</span>
+                            <span class="text-slate-300">·</span>
+                            <span>Ref: <span class="font-mono">${o.references.businessReference}</span></span>
                           </div>
                         </div>
                         <div class="text-right">
@@ -2002,7 +2155,10 @@
                       <div class="rounded-xl border-2 p-4 space-y-2.5 ${isPending ? 'border-semAmber-text/45 bg-semAmber-bg/25' : 'border-semRed-text/45 bg-semRed-bg/25'}">
                         <div class="flex items-start justify-between gap-2">
                           <div>
-                            ${renderReadbackBadge(o.readback)}
+                            <div class="flex flex-wrap items-center gap-1.5">
+                              ${renderReadbackBadge(o.readback)}
+                              ${renderDirectionBadge(o.direction)}
+                            </div>
                             <div class="mt-1.5 flex items-center gap-2">
                               <button onclick="openObligationDrawer('${o.obligationId}')" class="font-mono font-bold text-xs text-navy-900 hover:underline cursor-pointer">${o.obligationId}</button>
                               <span class="text-[11px] font-semibold text-royal-600">${escapeHtml(labelProduct(o.owner.productId))}</span>
@@ -2164,6 +2320,7 @@
                           </div>
 
                           <div class="flex flex-wrap gap-1">
+                            ${renderDirectionBadge(o.direction)}
                             ${renderStatusBadge(o.status)}
                             ${renderReadbackBadge(o.readback)}
                           </div>
@@ -2219,7 +2376,7 @@
                       <td class="py-3 px-3 text-right font-display font-bold text-navy-900 tabular-nums whitespace-nowrap">${formatBRL(o.amount.value)}</td>
                       ${showCol('owner') ? `<td class="py-3 px-3 whitespace-nowrap"><strong>${escapeHtml(labelProduct(o.owner.productId))}</strong><div class="text-[10px] text-slate-400">${escapeHtml(labelOperator(o.owner.operatorId))}</div></td>` : ''}
                       ${showCol('planId') ? `<td class="py-3 px-3 font-mono whitespace-nowrap">${o.planId} v${o.planVersion}</td>` : ''}
-                      ${showCol('direction') ? `<td class="py-3 px-3 whitespace-nowrap">${labelDirection(o.direction)}<div class="text-[10px] text-slate-400">${labelPattern(o.settlementPattern)}</div></td>` : ''}
+                      ${showCol('direction') ? `<td class="py-3 px-3 whitespace-nowrap">${renderDirectionBadge(o.direction)}<div class="text-[10px] text-slate-400 mt-0.5">${labelPattern(o.settlementPattern)}</div></td>` : ''}
                       ${showCol('parties') ? `<td class="py-3 px-3 whitespace-nowrap font-mono text-[11px]">${o.debtor.partyId} → ${o.creditor.partyId}</td>` : ''}
                       ${showCol('references') ? `<td class="py-3 px-3 font-mono whitespace-nowrap">${o.references.businessReference}</td>` : ''}
                       ${showCol('dates') ? `<td class="py-3 px-3 font-mono whitespace-nowrap">${o.dueDate} <span class="text-slate-400">${o.expireAt.slice(11, 16)}</span></td>` : ''}
@@ -2289,9 +2446,9 @@
 
                   <div class="grid grid-cols-2 gap-3 text-xs">
                     <div class="rounded-xl bg-canvas/70 p-3 border border-borderSubtle">
-                      <div class="text-[10px] font-bold uppercase text-slate-400 mb-1">02 · Elegibilidade</div>
-                      <div><strong>Movimentações:</strong> ${p.eligibility.directions.map(labelDirection).join(', ')}</div>
-                      <div class="mt-1 text-[11px] text-slate-600">${p.eligibility.settlementPatterns.map(labelPattern).join(' · ')}</div>
+                      <div class="text-[10px] font-bold uppercase text-slate-400 mb-1.5">02 · Elegibilidade</div>
+                      <div class="flex flex-wrap gap-1">${p.eligibility.directions.map(renderDirectionBadge).join('')}</div>
+                      <div class="mt-1.5 text-[11px] text-slate-600">${p.eligibility.settlementPatterns.map(labelPattern).join(' · ')}</div>
                     </div>
                     <div class="rounded-xl bg-canvas/70 p-3 border border-borderSubtle">
                       <div class="text-[10px] font-bold uppercase text-slate-400 mb-1">03 · Roteamento (Prioridade)</div>
@@ -2492,6 +2649,7 @@
                 <div class="text-[10px] uppercase tracking-widest text-blue-200/80 font-semibold">Obrigação · ${o.phase}</div>
                 <h2 class="font-mono font-bold text-base mt-0.5">${o.obligationId}</h2>
                 <div class="mt-2 flex flex-wrap gap-1.5">
+                  ${renderDirectionBadge(o.direction)}
                   ${renderStatusBadge(o.status)}
                   ${renderReadbackBadge(o.readback)}
                 </div>
