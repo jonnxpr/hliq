@@ -1759,9 +1759,16 @@
       if (state.eventBus.length > 40) state.eventBus.length = 40;
     }
 
-    function getUniqueOwners(state) {
+    function getUniqueOwners(state, scopedByGlobal = false) {
+      const sourcePlans = scopedByGlobal
+        ? state.plans.filter(p => {
+            if (state.segmentFilter !== 'Todos' && p.segment !== state.segmentFilter) return false;
+            if (state.directionFilter && state.directionFilter !== 'ALL' && !p.eligibility.directions.includes(state.directionFilter)) return false;
+            return true;
+          })
+        : state.plans;
       const map = new Map();
-      state.plans.forEach(p => {
+      sourcePlans.forEach(p => {
         const key = p.identification.owner.productId;
         if (!map.has(key)) {
           map.set(key, {
@@ -1783,12 +1790,82 @@
         if (!q) return true;
         const hay = [
           o.obligationId, o.planId, o.owner.productId, o.owner.operatorId,
-          labelProduct(o.owner.productId), labelDirection(o.direction), labelPattern(o.settlementPattern),
+          labelProduct(o.owner.productId), labelOperator(o.owner.operatorId),
+          labelDirection(o.direction), labelPattern(o.settlementPattern),
           o.references.businessReference, o.references.correlationId,
-          o.debtor.partyId, o.creditor.partyId, o.status, o.delay?.reason || '',
+          o.debtor.partyId, o.creditor.partyId, o.status, STATUS_META[o.status]?.label || '',
+          o.delay?.reason || '', ...o.orders.map(ord => `${ord.orderId} ${ord.scheme} ${labelScheme(ord.scheme)}`),
         ].join(' ').toLowerCase();
         return hay.includes(q);
       });
+    }
+
+    function filterPlansByGlobal(plans, state, filteredObls = null) {
+      const q = (state.searchQuery || '').trim().toLowerCase();
+      const matchedPlanIds = filteredObls ? new Set(filteredObls.map(o => o.planId)) : null;
+      return plans.filter(p => {
+        if (state.segmentFilter !== 'Todos' && p.segment !== state.segmentFilter) return false;
+        if (state.directionFilter && state.directionFilter !== 'ALL' && !p.eligibility.directions.includes(state.directionFilter)) return false;
+        if (!q) return true;
+        if (matchedPlanIds && matchedPlanIds.has(p.identification.planId)) return true;
+        const hay = [
+          p.identification.planId,
+          p.identification.owner.productId,
+          p.identification.owner.operatorId,
+          labelProduct(p.identification.owner.productId),
+          labelOperator(p.identification.owner.operatorId),
+          p.segment,
+          ...p.routing.allowedScheme.map(sc => `${sc} ${labelScheme(sc)}`),
+          ...p.eligibility.directions.map(d => `${d} ${labelDirection(d)}`),
+          ...p.eligibility.settlementPatterns.map(sp => `${sp} ${labelPattern(sp)}`),
+        ].join(' ').toLowerCase();
+        return hay.includes(q);
+      });
+    }
+
+    function filterReserveByGlobal(entries, state) {
+      // Conta Reserva (Bolsão) recebe exclusivamente entradas (Recebimentos / CASHIN)
+      if (state.directionFilter === 'CASHOUT') return [];
+      const q = (state.searchQuery || '').trim().toLowerCase();
+      return entries.filter(r => {
+        if (state.segmentFilter !== 'Todos' && r.segment !== state.segmentFilter) return false;
+        if (!q) return true;
+        const hay = [
+          r.entryId, r.originParty, r.originAccount, r.scheme, labelScheme(r.scheme),
+          r.matchedObligationId || '', r.segment, 'recebimento', 'conta reserva',
+        ].join(' ').toLowerCase();
+        return hay.includes(q);
+      });
+    }
+
+    function filterEventBusByGlobal(eventBus, state, filteredObls) {
+      const hasAnyGlobal = state.segmentFilter !== 'Todos' || (state.directionFilter && state.directionFilter !== 'ALL') || Boolean((state.searchQuery || '').trim());
+      if (!hasAnyGlobal) return eventBus;
+      const validOblIds = new Set(filteredObls.map(o => o.obligationId));
+      return eventBus.filter(ev => validOblIds.has(ev.obligationId));
+    }
+
+    function matchesSchemeFilter(o, scheme, plans) {
+      if (!scheme || scheme === 'ALL') return true;
+      if (o.orders.length > 0 || o.delay?.affectedScheme) {
+        return o.orders.some(ord => ord.scheme === scheme) || o.delay?.affectedScheme === scheme;
+      }
+      const plan = plans.find(p => p.identification.planId === o.planId);
+      return plan?.routing.allowedScheme[0] === scheme;
+    }
+
+    function setGlobalFilter(patch) {
+      store.update(s => {
+        Object.assign(s, patch);
+        const validOwners = new Set(getUniqueOwners(s, true).map(ow => ow.productId));
+        if (s.selectedOwner !== 'ALL' && !validOwners.has(s.selectedOwner)) s.selectedOwner = 'ALL';
+        if (s.esteiraOwnerFilter !== 'ALL' && !validOwners.has(s.esteiraOwnerFilter)) s.esteiraOwnerFilter = 'ALL';
+        if (s.dashboardFocusProduct && !validOwners.has(s.dashboardFocusProduct)) s.dashboardFocusProduct = null;
+      });
+    }
+
+    function clearGlobalFilters() {
+      setGlobalFilter({ segmentFilter: 'Todos', directionFilter: 'ALL', searchQuery: '' });
     }
 
     function matchesPreset(o, preset) {
@@ -2071,15 +2148,18 @@
        ========================================================================= */
     function renderShell(state) {
       const filteredObls = filterByGlobal(state.obligations, state);
+      const filteredPlans = filterPlansByGlobal(state.plans, state, filteredObls);
+      const filteredReserve = filterReserveByGlobal(state.reserveEntries, state);
       const pendingReadbacks = filteredObls.filter(o => o.readback && o.readback.state === 'PENDING').length;
       const delayedCount = filteredObls.filter(o => o.delay && o.delay.isDelayed).length;
-      const unidentifiedCount = state.reserveEntries.filter(r => r.status === 'UNIDENTIFIED' && (state.segmentFilter === 'Todos' || r.segment === state.segmentFilter)).length;
+      const unidentifiedCount = filteredReserve.filter(r => r.status === 'UNIDENTIFIED').length;
+      const hasGlobalFilters = state.segmentFilter !== 'Todos' || (state.directionFilter && state.directionFilter !== 'ALL') || Boolean((state.searchQuery || '').trim());
 
       const navItems = [
         { id: 'dashboard', label: 'Visão Executiva', sub: 'Painel Consolidado HLIQ', badge: null },
         { id: 'fluxo', label: 'Fluxo por Etapa & Readback', sub: 'Responsáveis e Respostas do Produto', badge: pendingReadbacks > 0 ? { text: pendingReadbacks, tone: 'amber' } : null },
         { id: 'esteira', label: 'Esteira & Obrigações', sub: 'Matching · Clearing · Settlement · Fails', badge: delayedCount > 0 ? { text: delayedCount + ' atraso', tone: 'red' } : { text: filteredObls.length, tone: 'slate' } },
-        { id: 'planos', label: 'Planos de Liquidação', sub: 'Onboarding · Regras por Produto', badge: { text: state.plans.length, tone: 'slate' } },
+        { id: 'planos', label: 'Planos de Liquidação', sub: 'Onboarding · Regras por Produto', badge: { text: filteredPlans.length, tone: 'slate' } },
         { id: 'conciliacao', label: 'Conciliação & Exceções', sub: 'Razonete do Dia · Conta Reserva', badge: unidentifiedCount > 0 ? { text: unidentifiedCount, tone: 'blue' } : null },
       ];
 
@@ -2169,7 +2249,7 @@
               <!-- Segment filter -->
               <div class="inline-flex rounded-xl bg-canvas p-0.5 sm:p-1 border border-borderLight shrink-0">
                 ${['Todos', 'Atacado', 'Varejo'].map(seg => `
-                  <button onclick="store.update(s => s.segmentFilter = '${seg}')" class="px-2.5 sm:px-3 py-1 rounded-lg text-[11px] sm:text-xs font-semibold transition cursor-pointer ${state.segmentFilter === seg ? 'bg-navy-900 text-white shadow-xs' : 'text-slate-600 hover:text-navy-900'}">${seg}</button>
+                  <button onclick="setGlobalFilter({ segmentFilter: '${seg}' })" class="px-2.5 sm:px-3 py-1 rounded-lg text-[11px] sm:text-xs font-semibold transition cursor-pointer ${state.segmentFilter === seg ? 'bg-navy-900 text-white shadow-xs' : 'text-slate-600 hover:text-navy-900'}">${seg}</button>
                 `).join('')}
               </div>
 
@@ -2186,7 +2266,7 @@
                     : dir.id === 'CASHOUT'
                       ? 'bg-navy-800 text-white shadow-xs'
                       : 'bg-navy-900 text-white shadow-xs';
-                  return `<button onclick="store.update(s => s.directionFilter = '${dir.id}')" class="px-2 sm:px-3 py-1 rounded-lg text-[11px] sm:text-xs font-semibold transition cursor-pointer whitespace-nowrap ${active ? activeCls : 'text-slate-600 hover:text-navy-900'}"><span class="hidden sm:inline">${dir.label}</span><span class="sm:hidden">${dir.short}</span></button>`;
+                  return `<button onclick="setGlobalFilter({ directionFilter: '${dir.id}' })" class="px-2 sm:px-3 py-1 rounded-lg text-[11px] sm:text-xs font-semibold transition cursor-pointer whitespace-nowrap ${active ? activeCls : 'text-slate-600 hover:text-navy-900'}"><span class="hidden sm:inline">${dir.label}</span><span class="sm:hidden">${dir.short}</span></button>`;
                 }).join('')}
               </div>
 
@@ -2202,6 +2282,12 @@
                 />
                 <svg class="w-4 h-4 text-slate-400 absolute left-3 top-2" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
               </div>
+
+              ${hasGlobalFilters ? `
+                <button onclick="clearGlobalFilters()" class="px-2.5 py-1.5 rounded-xl border border-borderLight bg-white hover:bg-semRed-bg hover:text-semRed-text hover:border-semRed-text/30 text-[11px] font-semibold text-slate-600 transition cursor-pointer shrink-0">
+                  ✕ Limpar filtros
+                </button>
+              ` : ''}
             </div>
           </header>
 
@@ -2291,7 +2377,7 @@
             const volMap = splitMode === 'direction' ? r.dirVols : r.vols;
 
             return `
-              <div onclick="store.update(s => { s.activeRoute='esteira'; s.esteiraOwnerFilter='${r.productId}'; s.esteiraPreset='all'; }); window.location.hash='#/esteira';" class="group rounded-xl p-2.5 -mx-2.5 hover:bg-royal-50/70 transition cursor-pointer">
+              <div onclick="store.update(s => { s.activeRoute='esteira'; s.esteiraOwnerFilter='${r.productId}'; s.esteiraPreset='all'; s.esteiraSchemeFilter='ALL'; }); window.location.hash='#/esteira';" class="group rounded-xl p-2.5 -mx-2.5 hover:bg-royal-50/70 transition cursor-pointer">
                 <div class="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1 mb-1.5">
                   <div class="min-w-0 flex items-center gap-1.5 flex-wrap">
                     <span class="font-semibold text-xs text-navy-900 group-hover:text-royal-600 transition">${escapeHtml(labelProduct(r.productId))}</span>
@@ -2572,14 +2658,16 @@
       store.update(s => {
         s.activeRoute = 'esteira';
         s.esteiraPreset = presetMap[bucketId] || 'all';
-        if (s.dashboardFocusProduct) s.esteiraOwnerFilter = s.dashboardFocusProduct;
+        s.esteiraOwnerFilter = s.dashboardFocusProduct || 'ALL';
+        s.esteiraSchemeFilter = 'ALL';
       });
       window.location.hash = '#/esteira';
     }
 
     function renderDashboardView(state) {
       const obls = filterByGlobal(state.obligations, state);
-      const segPlans = state.plans.filter(p => state.segmentFilter === 'Todos' || p.segment === state.segmentFilter);
+      const segPlans = filterPlansByGlobal(state.plans, state, obls);
+      const filteredEvents = filterEventBusByGlobal(state.eventBus, state, obls);
       const cashOuts = obls.filter(o => o.direction === 'CASHOUT');
       const cashIns = obls.filter(o => o.direction === 'CASHIN');
       const outVol = cashOuts.reduce((acc, o) => acc + o.amount.value, 0);
@@ -2629,25 +2717,25 @@
 
           <!-- 4 KPI Cards (Desembolsos e Recebimentos separados com clareza) -->
           <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-            <div onclick="store.update(s => s.directionFilter = s.directionFilter === 'CASHOUT' ? 'ALL' : 'CASHOUT')" class="bg-white rounded-2xl border ${state.directionFilter === 'CASHOUT' ? 'border-navy-800 ring-2 ring-navy-800/15' : 'border-borderLight hover:border-navy-800/40'} p-4 shadow-card transition cursor-pointer">
+            <div onclick="setGlobalFilter({ directionFilter: store.getState().directionFilter === 'CASHOUT' ? 'ALL' : 'CASHOUT' })" class="bg-white rounded-2xl border ${state.directionFilter === 'CASHOUT' ? 'border-navy-800 ring-2 ring-navy-800/15' : 'border-borderLight hover:border-navy-800/40'} p-4 shadow-card transition cursor-pointer">
               <div class="flex items-center justify-between gap-2">
                 <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Desembolsos (Saídas)</span>
-                <span class="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-navy-800">↗ Saída</span>
+                <span class="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-navy-800">${state.directionFilter === 'CASHOUT' ? '✓ Filtrado' : '↗ Saída'}</span>
               </div>
               <div class="font-display font-bold text-xl xl:text-2xl text-navy-900 tabular-nums mt-1.5 truncate" title="${formatBRL(outVol)}">${formatBRL(outVol)}</div>
               <div class="text-xs text-slate-500 mt-1">${cashOuts.length} obrigação(ões) · ${outSettled} liquidada(s)</div>
             </div>
 
-            <div onclick="store.update(s => s.directionFilter = s.directionFilter === 'CASHIN' ? 'ALL' : 'CASHIN')" class="bg-white rounded-2xl border ${state.directionFilter === 'CASHIN' ? 'border-teal-600 ring-2 ring-teal-600/15' : 'border-borderLight hover:border-teal-600/40'} p-4 shadow-card transition cursor-pointer">
+            <div onclick="setGlobalFilter({ directionFilter: store.getState().directionFilter === 'CASHIN' ? 'ALL' : 'CASHIN' })" class="bg-white rounded-2xl border ${state.directionFilter === 'CASHIN' ? 'border-teal-600 ring-2 ring-teal-600/15' : 'border-borderLight hover:border-teal-600/40'} p-4 shadow-card transition cursor-pointer">
               <div class="flex items-center justify-between gap-2">
                 <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Recebimentos (Entradas)</span>
-                <span class="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-teal-50 text-teal-700">↙ Entrada</span>
+                <span class="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-teal-50 text-teal-700">${state.directionFilter === 'CASHIN' ? '✓ Filtrado' : '↙ Entrada'}</span>
               </div>
               <div class="font-display font-bold text-xl xl:text-2xl text-teal-700 tabular-nums mt-1.5 truncate" title="${formatBRL(inVol)}">${formatBRL(inVol)}</div>
               <div class="text-xs text-slate-500 mt-1">${cashIns.length} obrigação(ões) · ${inSettled} identificada(s)</div>
             </div>
 
-            <div onclick="store.update(s => { s.activeRoute='fluxo'; s.readbackFilter='PENDING'; }); window.location.hash='#/fluxo';" class="bg-white rounded-2xl border border-borderLight p-4 shadow-card hover:border-semAmber-text/50 transition cursor-pointer">
+            <div onclick="store.update(s => { s.activeRoute='fluxo'; s.selectedOwner='ALL'; s.readbackFilter='PENDING'; }); window.location.hash='#/fluxo';" class="bg-white rounded-2xl border border-borderLight p-4 shadow-card hover:border-semAmber-text/50 transition cursor-pointer">
               <div class="flex items-center justify-between">
                 <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Aguardando Produto (Readback)</span>
                 <span class="w-2 h-2 rounded-full bg-semAmber-text animate-pulse-dot"></span>
@@ -2656,7 +2744,7 @@
               <div class="text-xs text-royal-600 font-medium mt-1">Aguardando resposta do produto →</div>
             </div>
 
-            <div onclick="store.update(s => { s.activeRoute='esteira'; s.esteiraPreset='delayed'; }); window.location.hash='#/esteira';" class="bg-white rounded-2xl border border-borderLight p-4 shadow-card hover:border-semRed-text/50 transition cursor-pointer">
+            <div onclick="store.update(s => { s.activeRoute='esteira'; s.esteiraPreset='delayed'; s.esteiraOwnerFilter='ALL'; s.esteiraSchemeFilter='ALL'; }); window.location.hash='#/esteira';" class="bg-white rounded-2xl border border-borderLight p-4 shadow-card hover:border-semRed-text/50 transition cursor-pointer">
               <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Atrasos / Falhas de Arranjo</div>
               <div class="font-display font-bold text-2xl text-semRed-text tabular-nums mt-1.5">${delayed.length}</div>
               <div class="text-xs text-slate-500 mt-1">${blockedRb.length} bloqueada(s) no readback</div>
@@ -2674,7 +2762,7 @@
             </div>
             <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
               ${phaseStats.map((p, idx) => `
-                <div onclick="store.update(s => { s.activeRoute='esteira'; s.esteiraPreset='all'; }); window.location.hash='#/esteira';" class="rounded-xl border border-borderLight bg-canvas/60 hover:bg-royal-50/60 hover:border-royal-600/40 p-4 transition cursor-pointer">
+                <div onclick="store.update(s => { s.activeRoute='esteira'; s.esteiraPreset='all'; s.esteiraOwnerFilter='ALL'; s.esteiraSchemeFilter='ALL'; }); window.location.hash='#/esteira';" class="rounded-xl border border-borderLight bg-canvas/60 hover:bg-royal-50/60 hover:border-royal-600/40 p-4 transition cursor-pointer">
                   <div class="flex items-center justify-between gap-2">
                     <span class="font-display font-bold text-sm text-navy-900">${idx + 2}. ${p.label}</span>
                     <span class="px-2 py-0.5 rounded-full text-xs font-bold bg-royal-100 text-royal-600">${p.count}</span>
@@ -2760,7 +2848,7 @@
               </div>
             </div>
             <div class="divide-y divide-borderSubtle max-h-72 overflow-y-auto">
-              ${state.eventBus.slice(0, 10).map(ev => {
+              ${filteredEvents.length === 0 ? `<div class="py-8 text-center text-xs text-slate-400">Nenhum evento para os filtros selecionados.</div>` : filteredEvents.slice(0, 12).map(ev => {
                 const meta = EVENT_CATALOG[ev.name] || { scope: 'INTERNO', kind: 'Evento' };
                 const isPub = meta.scope === 'PUBLICO';
                 return `
@@ -2787,11 +2875,13 @@
        8. VIEW 2 — FLUXO POR ETAPA & READBACK (ANTIGO SANDBOX DE CANAIS)
        ========================================================================= */
     function renderFluxoView(state) {
-      const owners = getUniqueOwners(state);
+      const owners = getUniqueOwners(state, true);
+      const validOwnerIds = new Set(owners.map(ow => ow.productId));
+      const activeOwner = state.selectedOwner !== 'ALL' && validOwnerIds.has(state.selectedOwner) ? state.selectedOwner : 'ALL';
       const baseObls = filterByGlobal(state.obligations, state);
-      const ownerObls = state.selectedOwner === 'ALL'
+      const ownerObls = activeOwner === 'ALL'
         ? baseObls
-        : baseObls.filter(o => o.owner.productId === state.selectedOwner);
+        : baseObls.filter(o => o.owner.productId === activeOwner);
 
       const stageObls = ownerObls.filter(o => o.flowStage === state.selectedFlowStage);
       const activeStageObj = FLOW_STAGES.find(st => st.id === state.selectedFlowStage) || FLOW_STAGES[0];
@@ -2814,9 +2904,9 @@
             </div>
             <div class="flex items-center gap-2 w-full sm:w-auto">
               <select onchange="store.update(s => s.selectedOwner = this.value)" class="w-full sm:w-auto max-w-full px-3 py-2 rounded-xl border border-borderLight bg-white text-xs font-semibold text-navy-900 focus:outline-none focus:border-royal-600 cursor-pointer">
-                <option value="ALL" ${state.selectedOwner === 'ALL' ? 'selected' : ''}>Todos os Responsáveis (${owners.length} produtos)</option>
+                <option value="ALL" ${activeOwner === 'ALL' ? 'selected' : ''}>Todos os Responsáveis (${owners.length} produtos)</option>
                 ${owners.map(ow => `
-                  <option value="${ow.productId}" ${state.selectedOwner === ow.productId ? 'selected' : ''}>
+                  <option value="${ow.productId}" ${activeOwner === ow.productId ? 'selected' : ''}>
                     ${labelProduct(ow.productId)} · ${labelOperator(ow.operatorId)} (${ow.segment})
                   </option>
                 `).join('')}
@@ -3018,22 +3108,21 @@
        9. VIEW 3 — ESTEIRA & OBRIGAÇÕES (SEM ONBOARDING + VISÃO PERSONALIZADA)
        ========================================================================= */
     function renderEsteiraView(state) {
-      const owners = getUniqueOwners(state);
-      let obls = filterByGlobal(state.obligations, state)
-        .filter(o => matchesPreset(o, state.esteiraPreset));
+      const owners = getUniqueOwners(state, true);
+      const validOwnerIds = new Set(owners.map(ow => ow.productId));
+      const activeOwner = state.esteiraOwnerFilter !== 'ALL' && validOwnerIds.has(state.esteiraOwnerFilter) ? state.esteiraOwnerFilter : 'ALL';
 
-      if (state.esteiraOwnerFilter !== 'ALL') {
-        obls = obls.filter(o => o.owner.productId === state.esteiraOwnerFilter);
+      // Base para contadores de presets respeita filtros globais + Responsável + Arranjo
+      let baseForPresets = filterByGlobal(state.obligations, state);
+      if (activeOwner !== 'ALL') {
+        baseForPresets = baseForPresets.filter(o => o.owner.productId === activeOwner);
       }
       if (state.esteiraSchemeFilter !== 'ALL') {
-        obls = obls.filter(o => {
-          const plan = state.plans.find(p => p.identification.planId === o.planId);
-          const hasOrderScheme = o.orders.some(ord => ord.scheme === state.esteiraSchemeFilter);
-          const hasDelayScheme = o.delay?.affectedScheme === state.esteiraSchemeFilter;
-          const hasPlanScheme = plan?.routing.allowedScheme.includes(state.esteiraSchemeFilter);
-          return hasOrderScheme || hasDelayScheme || (o.orders.length === 0 && hasPlanScheme);
-        });
+        baseForPresets = baseForPresets.filter(o => matchesSchemeFilter(o, state.esteiraSchemeFilter, state.plans));
       }
+
+      const obls = baseForPresets.filter(o => matchesPreset(o, state.esteiraPreset));
+      const hasLocalFilters = state.esteiraPreset !== 'all' || activeOwner !== 'ALL' || state.esteiraSchemeFilter !== 'ALL';
 
       const showCol = (id) => state.visibleColumns.includes(id);
 
@@ -3078,7 +3167,7 @@
           <div class="bg-white rounded-2xl border border-borderLight p-4 shadow-card space-y-3">
             <div class="flex flex-wrap items-center gap-1.5">
               ${REAL_STATUS_PRESETS.map(pr => {
-                const count = filterByGlobal(state.obligations, state).filter(o => matchesPreset(o, pr.id)).length;
+                const count = baseForPresets.filter(o => matchesPreset(o, pr.id)).length;
                 const active = state.esteiraPreset === pr.id;
                 return `
                   <button onclick="store.update(s => s.esteiraPreset = '${pr.id}')" class="px-3 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer flex items-center gap-1.5 ${active ? 'bg-royal-600 text-white shadow-xs' : 'bg-canvas text-slate-600 hover:bg-slate-200/70'}">
@@ -3093,8 +3182,8 @@
               <div class="flex items-center gap-1.5 text-xs">
                 <span class="text-slate-500 font-semibold">Responsável:</span>
                 <select onchange="store.update(s => s.esteiraOwnerFilter = this.value)" class="px-2.5 py-1 rounded-lg border border-borderLight bg-canvas text-xs font-semibold text-navy-900">
-                  <option value="ALL" ${state.esteiraOwnerFilter === 'ALL' ? 'selected' : ''}>Todos</option>
-                  ${owners.map(ow => `<option value="${ow.productId}" ${state.esteiraOwnerFilter === ow.productId ? 'selected' : ''}>${labelProduct(ow.productId)}</option>`).join('')}
+                  <option value="ALL" ${activeOwner === 'ALL' ? 'selected' : ''}>Todos (${owners.length})</option>
+                  ${owners.map(ow => `<option value="${ow.productId}" ${activeOwner === ow.productId ? 'selected' : ''}>${labelProduct(ow.productId)}</option>`).join('')}
                 </select>
               </div>
               <div class="flex items-center gap-1.5 text-xs">
@@ -3103,6 +3192,11 @@
                   ${['ALL', 'PIX', 'STR', 'CORE_BANKING'].map(sc => `<option value="${sc}" ${state.esteiraSchemeFilter === sc ? 'selected' : ''}>${sc === 'ALL' ? 'Todos (Pix / TED / Conta Interna)' : labelScheme(sc)}</option>`).join('')}
                 </select>
               </div>
+              ${hasLocalFilters ? `
+                <button onclick="store.update(s => { s.esteiraPreset = 'all'; s.esteiraOwnerFilter = 'ALL'; s.esteiraSchemeFilter = 'ALL'; })" class="px-2.5 py-1 rounded-lg border border-borderLight bg-white hover:bg-canvas text-[11px] font-semibold text-royal-600 cursor-pointer">
+                  ✕ Limpar filtros da esteira
+                </button>
+              ` : ''}
               <span class="ml-auto text-xs text-slate-500">Exibindo <strong>${obls.length}</strong> obrigação(ões)</span>
             </div>
           </div>
@@ -3216,26 +3310,33 @@
        10. VIEW 4 — PLANOS DE LIQUIDAÇÃO (FASE 01 · ONBOARDING / SettlementPlan)
        ========================================================================= */
     function renderPlanosView(state) {
-      const plans = state.plans.filter(p => state.segmentFilter === 'Todos' || p.segment === state.segmentFilter);
+      const filteredObls = filterByGlobal(state.obligations, state);
+      const plans = filterPlansByGlobal(state.plans, state, filteredObls);
 
       return `
         <div class="space-y-5">
           <div class="flex flex-wrap items-end justify-between gap-4">
             <div>
               <h1 class="font-display font-bold text-2xl text-navy-900">Planos de Liquidação (Onboarding)</h1>
-              <p class="text-xs text-slate-500 mt-0.5">Regras operacionais de cada produto: Identificação, Elegibilidade, Roteamento de Arranjos e Políticas (Retentativa e Readback).</p>
+              <p class="text-xs text-slate-500 mt-0.5">Regras operacionais de cada produto: Identificação, Elegibilidade, Roteamento de Arranjos e Políticas (${plans.length} plano(s) no filtro atual).</p>
             </div>
             <button onclick="openNewPlanModal()" class="px-4 py-2 rounded-xl bg-navy-900 hover:bg-navy-800 text-white text-xs font-semibold transition cursor-pointer">
               + Novo Plano de Liquidação
             </button>
           </div>
 
+          ${plans.length === 0 ? `
+            <div class="bg-white rounded-2xl border border-borderLight p-10 text-center space-y-2 shadow-card">
+              <p class="text-sm font-semibold text-navy-900">Nenhum plano de liquidação encontrado para os filtros aplicados.</p>
+              <button onclick="clearGlobalFilters()" class="px-3 py-1.5 rounded-xl bg-royal-600 text-white text-xs font-semibold cursor-pointer">Limpar filtros globais</button>
+            </div>
+          ` : `
           <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
             ${plans.map(p => {
               const id = p.identification;
               const pol = p.policies;
               const isJsonOpen = state.selectedPlanJsonId === id.planId;
-              const linkedCount = state.obligations.filter(o => o.planId === id.planId).length;
+              const linkedCount = filteredObls.filter(o => o.planId === id.planId).length;
               return `
                 <div class="bg-white rounded-2xl border border-borderLight p-5 shadow-card space-y-4">
                   <div class="flex items-start justify-between gap-3 pb-3 border-b border-borderSubtle">
@@ -3289,13 +3390,14 @@
                   ` : ''}
 
                   <div class="flex items-center justify-between text-[11px] text-slate-500 pt-1">
-                    <span>${linkedCount} obrigação(ões) vinculada(s) a este plano</span>
-                    <button onclick="store.update(s => { s.activeRoute='esteira'; s.esteiraOwnerFilter='${id.owner.productId}'; }); window.location.hash='#/esteira';" class="text-royal-600 font-semibold hover:underline cursor-pointer">Ver obrigações →</button>
+                    <span>${linkedCount} obrigação(ões) vinculada(s) no filtro atual</span>
+                    <button onclick="store.update(s => { s.activeRoute='esteira'; s.esteiraOwnerFilter='${id.owner.productId}'; s.esteiraPreset='all'; s.esteiraSchemeFilter='ALL'; }); window.location.hash='#/esteira';" class="text-royal-600 font-semibold hover:underline cursor-pointer">Ver obrigações →</button>
                   </div>
                 </div>
               `;
             }).join('')}
           </div>
+          `}
         </div>
       `;
     }
@@ -3313,7 +3415,7 @@
       const inPrevisto = cashInAll.reduce((a, o) => a + o.amount.value, 0);
       const inLiquidado = cashInAll.filter(o => o.status === 'SETTLED').reduce((a, o) => a + o.amount.value, 0);
 
-      const reserve = state.reserveEntries.filter(r => state.segmentFilter === 'Todos' || r.segment === state.segmentFilter);
+      const reserve = filterReserveByGlobal(state.reserveEntries, state);
       const openCashIn = obls.filter(o => o.direction === 'CASHIN' && o.status !== 'SETTLED' && o.status !== 'CANCELLED');
       const exceptions = obls.filter(o => o.phase === 'Fails' || o.status === 'BLOCKED_NOT_SETTLED' || o.status === 'NOT_SETTLED' || o.status === 'REJECTED');
 
@@ -3369,7 +3471,13 @@
             </div>
 
             <div class="divide-y divide-borderSubtle">
-              ${reserve.map(r => {
+              ${reserve.length === 0 ? `
+                <div class="py-6 text-center text-xs text-slate-400">
+                  ${state.directionFilter === 'CASHOUT'
+                    ? 'A Conta Reserva (Bolsão) exibe apenas entradas de Recebimento. Altere o filtro superior para <strong>Todos Fluxos</strong> ou <strong>Recebimentos</strong> para visualizá-la.'
+                    : 'Nenhuma entrada em Conta Reserva para os filtros aplicados.'}
+                </div>
+              ` : reserve.map(r => {
                 const candidate = openCashIn.find(o => o.amount.value === r.amount) || openCashIn[0];
                 return `
                   <div class="py-3 flex flex-wrap items-center justify-between gap-3">
