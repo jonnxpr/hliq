@@ -1302,9 +1302,10 @@
             </div>
 
             <div class="flex items-center gap-2">
-              <button onclick="openNewObligationModal()" class="px-4 py-2 rounded-xl bg-royal-600 hover:bg-royal-500 text-white text-xs font-semibold shadow-sm transition cursor-pointer">
-                + Nova Obrigação
-              </button>
+              <span class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-canvas border border-borderLight text-[11px] font-semibold text-slate-600">
+                <span class="w-2 h-2 rounded-full bg-semGreen-text"></span>
+                Obrigações recebidas automaticamente
+              </span>
             </div>
           </header>
 
@@ -2200,17 +2201,16 @@
                 `}
               </div>
 
-              <!-- Ações Operacionais -->
-              ${o.status !== 'SETTLED' && o.status !== 'CANCELLED' ? `
+              <!-- Simulação de Eventos Operacionais -->
+              ${o.status !== 'SETTLED' && o.status !== 'CANCELLED' && ((o.flowStage === 'JANELA_AGENDAMENTO' && o.readback?.state === 'NONE') || o.status === 'SETTLEMENT_REQUESTED' || o.status === 'RETRYING_FALLBACK') ? `
                 <div class="flex flex-wrap gap-2 pt-2 border-t border-borderSubtle">
                   ${o.flowStage === 'JANELA_AGENDAMENTO' && o.readback?.state === 'NONE' ? `
                     <button onclick="dispatchOrderFromWindow('${o.obligationId}')" class="px-3 py-2 rounded-xl bg-royal-600 text-white text-xs font-semibold cursor-pointer">Disparar Ordem de Liquidação</button>
                   ` : ''}
                   ${(o.status === 'SETTLEMENT_REQUESTED' || o.status === 'RETRYING_FALLBACK') ? `
-                    <button onclick="confirmSettlement('${o.obligationId}')" class="px-3 py-2 rounded-xl bg-semGreen-text text-white text-xs font-semibold cursor-pointer">✓ Confirmar Liquidação</button>
+                    <button onclick="confirmSettlement('${o.obligationId}')" class="px-3 py-2 rounded-xl bg-semGreen-text text-white text-xs font-semibold cursor-pointer">✓ Confirmar Retorno (Liquidada)</button>
                     <button onclick="simulateSchemeFailure('${o.obligationId}')" class="px-3 py-2 rounded-xl bg-semAmber-bg text-semAmber-text border border-semAmber-text/30 text-xs font-semibold cursor-pointer">⚠ Simular Falha de Arranjo</button>
                   ` : ''}
-                  <button onclick="cancelObligation('${o.obligationId}')" class="px-3 py-2 rounded-xl border border-borderLight text-slate-600 hover:text-semRed-text text-xs font-semibold cursor-pointer ml-auto">Cancelar Obrigação</button>
                 </div>
               ` : ''}
 
@@ -2239,136 +2239,10 @@
     }
 
     /* =========================================================================
-       13. MODAIS (NOVA OBRIGAÇÃO, NOVO PLANO, RESET)
+       13. MODAIS (NOVO PLANO, RESET)
        ========================================================================= */
     function closeModal() {
       document.getElementById('modal-root').innerHTML = '';
-    }
-
-    function openNewObligationModal() {
-      const plans = store.getState().plans;
-      document.getElementById('modal-root').innerHTML = `
-        <div class="fixed inset-0 z-50 flex items-center justify-center p-4">
-          <div class="fixed inset-0 bg-navy-900/50" onclick="closeModal()"></div>
-          <form onsubmit="submitNewObligation(event)" class="relative z-10 w-full max-w-lg bg-white rounded-2xl shadow-2xl p-6 space-y-4 animate-fade-scale">
-            <div class="flex items-center justify-between border-b border-borderSubtle pb-3">
-              <div>
-                <h3 class="font-display font-bold text-lg text-navy-900">Registrar Nova Obrigação</h3>
-                <p class="text-[11px] text-slate-500">Informe os dados financeiros e o plano de liquidação aplicável</p>
-              </div>
-              <button type="button" onclick="closeModal()" class="text-slate-400 hover:text-navy-900 font-bold cursor-pointer">✕</button>
-            </div>
-
-            <div class="grid grid-cols-2 gap-3 text-xs">
-              <div class="col-span-2">
-                <label class="block font-semibold text-navy-900 mb-1">Plano de Liquidação</label>
-                <select name="planId" required class="w-full px-3 py-2 rounded-xl border border-borderLight bg-canvas">
-                  ${plans.map(p => `<option value="${p.identification.planId}">${p.identification.planId} — ${labelProduct(p.identification.owner.productId)} (${p.segment})</option>`).join('')}
-                </select>
-              </div>
-              <div>
-                <label class="block font-semibold text-navy-900 mb-1">Tipo de Movimentação</label>
-                <select name="direction" class="w-full px-3 py-2 rounded-xl border border-borderLight bg-canvas">
-                  <option value="CASHOUT">Desembolso (Saída)</option>
-                  <option value="CASHIN">Recebimento (Entrada)</option>
-                </select>
-              </div>
-              <div>
-                <label class="block font-semibold text-navy-900 mb-1">Padrão de Liquidação</label>
-                <select name="settlementPattern" class="w-full px-3 py-2 rounded-xl border border-borderLight bg-canvas">
-                  <option value="SINGLE_TRANSFER">Transferência Única</option>
-                  <option value="DIRECT_CASHOUT">Desembolso Direto</option>
-                  <option value="IDENTIFIED_RECEIPTS">Recebimento Identificado</option>
-                </select>
-              </div>
-              <div>
-                <label class="block font-semibold text-navy-900 mb-1">Valor (R$)</label>
-                <input type="number" step="0.01" min="0.01" name="amount" required value="25000.00" class="w-full px-3 py-2 rounded-xl border border-borderLight bg-canvas" />
-              </div>
-              <div>
-                <label class="block font-semibold text-navy-900 mb-1">Data de Vencimento</label>
-                <input type="date" name="dueDate" required value="2026-12-03" class="w-full px-3 py-2 rounded-xl border border-borderLight bg-canvas" />
-              </div>
-              <div>
-                <label class="block font-semibold text-navy-900 mb-1">Pagador (Origem)</label>
-                <input type="text" name="debtorParty" required value="BV-CREDITO" class="w-full px-3 py-2 rounded-xl border border-borderLight bg-canvas" />
-              </div>
-              <div>
-                <label class="block font-semibold text-navy-900 mb-1">Recebedor (Destino)</label>
-                <input type="text" name="creditorParty" required value="CUSTOMER-900" class="w-full px-3 py-2 rounded-xl border border-borderLight bg-canvas" />
-              </div>
-              <div>
-                <label class="block font-semibold text-navy-900 mb-1">Referência do Contrato</label>
-                <input type="text" name="businessReference" required value="CONTRACT-${Math.floor(1000 + Math.random() * 8999)}" class="w-full px-3 py-2 rounded-xl border border-borderLight bg-canvas" />
-              </div>
-              <div>
-                <label class="block font-semibold text-navy-900 mb-1">Cenário inicial</label>
-                <select name="initialMode" class="w-full px-3 py-2 rounded-xl border border-borderLight bg-canvas">
-                  <option value="READBACK_PENDING">Readback do Plano (Aguardando Produto)</option>
-                  <option value="APPROVAL_PENDING">Readback de Alçada (Aguardando Produto)</option>
-                  <option value="DIRECT_WINDOW">Pronta na Janela (Clearing)</option>
-                </select>
-              </div>
-            </div>
-
-            <div class="flex justify-end gap-2 pt-2 border-t border-borderSubtle">
-              <button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl border border-borderLight text-xs font-semibold cursor-pointer">Cancelar</button>
-              <button type="submit" class="px-4 py-2 rounded-xl bg-royal-600 text-white text-xs font-semibold cursor-pointer">Registrar Obrigação</button>
-            </div>
-          </form>
-        </div>
-      `;
-    }
-
-    function submitNewObligation(e) {
-      e.preventDefault();
-      const fd = new FormData(e.target);
-      const planId = fd.get('planId');
-      const mode = fd.get('initialMode');
-      store.update(s => {
-        const plan = s.plans.find(p => p.identification.planId === planId);
-        const id = 'OBL-' + Math.random().toString(36).slice(2, 14).toUpperCase();
-        const dueDate = fd.get('dueDate');
-        const cutoff = plan ? plan.policies.cutoff.time : '17:00';
-        const obl = {
-          obligationId: id,
-          planId,
-          planVersion: plan ? plan.identification.version : 1,
-          segment: plan ? plan.segment : 'Varejo',
-          owner: plan ? { ...plan.identification.owner } : { productId: 'PRODUTO', operatorId: 'BV' },
-          direction: fd.get('direction'),
-          settlementPattern: fd.get('settlementPattern'),
-          amount: { value: Number(fd.get('amount')), currency: 'BRL' },
-          debtor: { partyId: fd.get('debtorParty'), accountId: 'ACC-ORIG-01' },
-          creditor: { partyId: fd.get('creditorParty'), accountId: 'ACC-DEST-01' },
-          references: { businessReference: fd.get('businessReference'), correlationId: 'CORR-' + Math.floor(100 + Math.random() * 899) },
-          dueDate,
-          expireAt: `${dueDate}T${cutoff}:00-03:00`,
-          createdAt: new Date().toISOString(),
-          phase: mode === 'READBACK_PENDING' ? 'Matching' : 'Clearing',
-          flowStage: mode === 'READBACK_PENDING' ? 'READBACK_PLANO' : mode === 'APPROVAL_PENDING' ? 'CONFERENCIA_ALCADA' : 'JANELA_AGENDAMENTO',
-          status: mode === 'READBACK_PENDING' ? 'AWAITING_PLAN_READBACK' : mode === 'APPROVAL_PENDING' ? 'AWAITING_APPROVAL_READBACK' : 'SCHEDULED_WINDOW',
-          readback: mode === 'DIRECT_WINDOW'
-            ? { state: 'NONE', type: null, requestedEvent: null, requestedAt: null, message: '' }
-            : {
-                state: 'PENDING',
-                type: mode === 'READBACK_PENDING' ? 'PLAN_CONFIRMATION' : 'APPROVAL',
-                requestedEvent: mode === 'READBACK_PENDING' ? 'OBLIGATION_CONFIRMATION_REQUESTED' : 'APPROVAL_REQUESTED',
-                requestedAt: new Date().toISOString(),
-                message: `Aguardando resposta do responsável ${plan ? plan.identification.owner.productId : ''} no readback.`,
-              },
-          delay: { isDelayed: false, severity: 'none', reason: '', minutesLate: 0, affectedScheme: null },
-          orders: [],
-          events: [],
-        };
-        s.obligations.unshift(obl);
-        pushEvent(s, obl, 'OBLIGATION_REGISTERED', 'Obrigação registrada no HLIQ');
-        if (mode === 'READBACK_PENDING') pushEvent(s, obl, 'OBLIGATION_CONFIRMATION_REQUESTED', 'Readback do plano enviado — aguardando resposta do produto');
-        if (mode === 'APPROVAL_PENDING') pushEvent(s, obl, 'APPROVAL_REQUESTED', 'Readback de alçada enviado — aguardando resposta do produto');
-        if (mode === 'DIRECT_WINDOW') pushEvent(s, obl, 'SETTLEMENT_SCHEDULED', 'Agendada na janela de processamento');
-      });
-      closeModal();
-      showToast('Nova obrigação registrada com sucesso.', 'success');
     }
 
     function openNewPlanModal() {
