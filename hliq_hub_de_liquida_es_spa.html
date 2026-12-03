@@ -792,6 +792,9 @@
         esteiraSchemeFilter: 'ALL',
         visibleColumns: ['planId', 'owner', 'direction', 'references', 'dates', 'scheme', 'delay'],
         showColumnPicker: false,
+        // Visão Executiva (Gráficos)
+        dashboardChartMetric: 'count',
+        dashboardFocusProduct: null,
         // Planos
         selectedPlanJsonId: null,
         // Dados
@@ -1316,15 +1319,353 @@
     }
 
     /* =========================================================================
-       7. VIEW 1 — VISÃO EXECUTIVA
+       7. VIEW 1 — VISÃO EXECUTIVA (+ GRÁFICOS RELACIONAIS)
        ========================================================================= */
+    const HEALTH_BUCKETS = [
+      { id: 'settled', label: 'Liquidadas', short: 'Liquidadas', color: '#2FA36A', bgClass: 'bg-semGreen-text', pillClass: 'bg-semGreen-bg text-semGreen-text' },
+      { id: 'active', label: 'Em Andamento', short: 'Em Andamento', color: '#2F6BFF', bgClass: 'bg-royal-600', pillClass: 'bg-royal-100 text-royal-600' },
+      { id: 'attention', label: 'Aguardando / Retentativa', short: 'Aguardando / Retry', color: '#D9822B', bgClass: 'bg-semAmber-text', pillClass: 'bg-semAmber-bg text-semAmber-text' },
+      { id: 'blocked', label: 'Bloqueadas / Não Liq.', short: 'Bloqueadas / Falha', color: '#C44848', bgClass: 'bg-semRed-text', pillClass: 'bg-semRed-bg text-semRed-text' },
+    ];
+
+    function classifyObligationHealth(o) {
+      if (o.status === 'SETTLED') return 'settled';
+      if (o.status === 'BLOCKED_NOT_SETTLED' || o.status === 'NOT_SETTLED' || o.status === 'REJECTED' || o.readback?.state === 'NOT_SETTLED') return 'blocked';
+      if (o.readback?.state === 'PENDING' || o.status === 'RETRYING_FALLBACK') return 'attention';
+      return 'active';
+    }
+
+    function formatCompactBRL(v) {
+      const n = Number(v) || 0;
+      if (n >= 1e6) return 'R$ ' + (n / 1e6).toFixed(2).replace('.', ',') + 'M';
+      if (n >= 1e3) return 'R$ ' + (n / 1e3).toFixed(1).replace('.', ',') + ' mil';
+      return formatBRL(n);
+    }
+
+    function renderPlanObligationsChart(plans, obls, metric) {
+      const rows = plans.map(p => {
+        const planId = p.identification.planId;
+        const productId = p.identification.owner.productId;
+        const linked = obls.filter(o => o.planId === planId);
+        const counts = { settled: 0, active: 0, attention: 0, blocked: 0 };
+        const vols = { settled: 0, active: 0, attention: 0, blocked: 0 };
+        linked.forEach(o => {
+          const b = classifyObligationHealth(o);
+          counts[b] += 1;
+          vols[b] += o.amount.value;
+        });
+        const totalCount = linked.length;
+        const totalVol = linked.reduce((a, o) => a + o.amount.value, 0);
+        return { planId, productId, segment: p.segment, counts, vols, totalCount, totalVol };
+      }).sort((a, b) => metric === 'volume' ? (b.totalVol - a.totalVol) : (b.totalCount - a.totalCount || b.totalVol - a.totalVol));
+
+      const maxMetric = Math.max(...rows.map(r => metric === 'volume' ? r.totalVol : r.totalCount), 1);
+      const grandTotal = rows.reduce((a, r) => a + (metric === 'volume' ? r.totalVol : r.totalCount), 0) || 1;
+
+      if (rows.length === 0) {
+        return `<div class="py-10 text-center text-xs text-slate-400">Nenhum plano de liquidação para o segmento filtrado.</div>`;
+      }
+
+      return `
+        <div class="space-y-3.5">
+          ${rows.map(r => {
+            const val = metric === 'volume' ? r.totalVol : r.totalCount;
+            const sharePct = grandTotal > 0 ? Math.round((val / grandTotal) * 100) : 0;
+            // Escala visual harmoniosa: garante visibilidade mínima para planos com valor > 0 mesmo quando há grande amplitude em R$
+            const rawBarPct = maxMetric > 0 ? (val / maxMetric) * 100 : 0;
+            const barWidthPct = val === 0 ? 0 : (metric === 'volume' ? Math.max(12, Math.round(Math.pow(val / maxMetric, 0.38) * 100)) : Math.max(10, Math.round(rawBarPct)));
+            const dist = metric === 'volume' ? r.vols : r.counts;
+
+            return `
+              <div onclick="store.update(s => { s.activeRoute='esteira'; s.esteiraOwnerFilter='${r.productId}'; s.esteiraPreset='all'; }); window.location.hash='#/esteira';" class="group rounded-xl p-2.5 -mx-2.5 hover:bg-royal-50/70 transition cursor-pointer">
+                <div class="flex items-baseline justify-between gap-2 mb-1.5">
+                  <div class="min-w-0 flex items-center gap-2">
+                    <span class="font-semibold text-xs text-navy-900 truncate group-hover:text-royal-600 transition">${escapeHtml(labelProduct(r.productId))}</span>
+                    <span class="font-mono text-[10px] px-1.5 py-0.5 rounded bg-canvas border border-borderLight text-slate-500 shrink-0">${r.planId}</span>
+                  </div>
+                  <div class="shrink-0 text-right flex items-center gap-2">
+                    <span class="font-display font-bold text-xs text-navy-900 tabular-nums">
+                      ${metric === 'volume' ? formatCompactBRL(r.totalVol) : `${r.totalCount} obr.`}
+                    </span>
+                    <span class="text-[10px] text-slate-400 tabular-nums w-16 text-right">
+                      ${metric === 'volume' ? `${r.totalCount} obr.` : formatCompactBRL(r.totalVol)}
+                    </span>
+                  </div>
+                </div>
+
+                <!-- Barra empilhada -->
+                <div class="w-full h-3 rounded-full bg-slate-100 overflow-hidden flex items-center">
+                  ${val === 0 ? `
+                    <div class="h-full w-full flex items-center pl-2 text-[9px] text-slate-400">Sem obrigações no filtro</div>
+                  ` : `
+                    <div class="h-full flex rounded-full overflow-hidden transition-all duration-300" style="width: ${barWidthPct}%">
+                      ${HEALTH_BUCKETS.map(b => {
+                        const segVal = dist[b.id];
+                        if (!segVal) return '';
+                        const segPct = (segVal / val) * 100;
+                        const tip = `${b.label}: ${r.counts[b.id]} obrigação(ões) · ${formatBRL(r.vols[b.id])}`;
+                        return `<div title="${escapeHtml(tip)}" class="h-full ${b.bgClass} first:rounded-l-full last:rounded-r-full border-r border-white/40 last:border-r-0" style="width: ${segPct}%"></div>`;
+                      }).join('')}
+                    </div>
+                  `}
+                </div>
+
+                <div class="mt-1 flex items-center justify-between text-[10px] text-slate-400">
+                  <span>${r.segment} · ${sharePct}% do total em ${metric === 'volume' ? 'volume' : 'quantidade'}</span>
+                  <div class="flex items-center gap-2">
+                    ${r.counts.attention > 0 ? `<span class="text-semAmber-text font-semibold">${r.counts.attention} aguard./retry</span>` : ''}
+                    ${r.counts.blocked > 0 ? `<span class="text-semRed-text font-semibold">${r.counts.blocked} bloq./falha</span>` : ''}
+                    ${r.counts.attention === 0 && r.counts.blocked === 0 && r.totalCount > 0 ? `<span class="text-semGreen-text font-semibold">Fluxo saudável</span>` : ''}
+                  </div>
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `;
+    }
+
+    function renderProductPlanObligationFlow(plans, obls, metric, focusProduct) {
+      // Construir nós das 3 colunas: Produtos -> Planos -> Situação das Obrigações
+      const productMap = new Map();
+      plans.forEach(p => {
+        const pid = p.identification.owner.productId;
+        if (!productMap.has(pid)) {
+          productMap.set(pid, { id: pid, label: labelProduct(pid), segment: p.segment, count: 0, vol: 0, plans: [] });
+        }
+        productMap.get(pid).plans.push(p.identification.planId);
+      });
+
+      const planNodes = plans.map(p => {
+        const planId = p.identification.planId;
+        const pid = p.identification.owner.productId;
+        const linked = obls.filter(o => o.planId === planId);
+        const count = linked.length;
+        const vol = linked.reduce((a, o) => a + o.amount.value, 0);
+        if (productMap.has(pid)) {
+          productMap.get(pid).count += count;
+          productMap.get(pid).vol += vol;
+        }
+        return { id: planId, productId: pid, segment: p.segment, count, vol, linked };
+      }).filter(pn => pn.count > 0);
+
+      const productNodes = Array.from(productMap.values()).filter(pr => pr.count > 0);
+      const bucketNodes = HEALTH_BUCKETS.map(b => {
+        const list = obls.filter(o => classifyObligationHealth(o) === b.id);
+        return { ...b, count: list.length, vol: list.reduce((a, o) => a + o.amount.value, 0) };
+      }).filter(b => b.count > 0);
+
+      if (productNodes.length === 0 || planNodes.length === 0 || bucketNodes.length === 0) {
+        return `<div class="py-12 text-center text-xs text-slate-400">Sem obrigações suficientes para montar o fluxo relacional neste filtro.</div>`;
+      }
+
+      // Dimensões SVG
+      const W = 680;
+      const H = 310;
+      const topPad = 28;
+      const bottomPad = 14;
+      const availH = H - topPad - bottomPad;
+      const gap = 8;
+
+      function layoutColumn(items, x, width) {
+        const totalGap = gap * Math.max(0, items.length - 1);
+        const usableH = availH - totalGap;
+        const weights = items.map(it => {
+          const raw = metric === 'volume' ? Math.pow(Math.max(it.vol, 1), 0.35) : Math.max(it.count, 1);
+          return raw;
+        });
+        const sumW = weights.reduce((a, b) => a + b, 0) || 1;
+        let y = topPad;
+        return items.map((it, i) => {
+          const h = Math.max(26, (weights[i] / sumW) * usableH);
+          const node = { ...it, x, y, w: width, h, cy: y + h / 2 };
+          y += h + gap;
+          return node;
+        });
+      }
+
+      // Reajustar escala se soma passar de availH
+      function fitColumn(nodes) {
+        if (!nodes.length) return nodes;
+        const last = nodes[nodes.length - 1];
+        const actualSpan = (last.y + last.h) - topPad;
+        if (actualSpan > availH) {
+          const scale = availH / actualSpan;
+          nodes.forEach(n => {
+            n.y = topPad + (n.y - topPad) * scale;
+            n.h = n.h * scale;
+            n.cy = n.y + n.h / 2;
+          });
+        }
+        return nodes;
+      }
+
+      const col1 = fitColumn(layoutColumn(productNodes, 8, 154));
+      const col2 = fitColumn(layoutColumn(planNodes, 252, 166));
+      const col3 = fitColumn(layoutColumn(bucketNodes, 506, 166));
+
+      const col1ById = Object.fromEntries(col1.map(n => [n.id, n]));
+      const col2ById = Object.fromEntries(col2.map(n => [n.id, n]));
+      const col3ById = Object.fromEntries(col3.map(n => [n.id, n]));
+
+      // Links Produto -> Plano
+      const linksP2Pl = col2.map(pl => {
+        const pr = col1ById[pl.productId];
+        if (!pr) return '';
+        const active = !focusProduct || focusProduct === pr.id;
+        const x1 = pr.x + pr.w;
+        const y1 = pr.cy;
+        const x2 = pl.x;
+        const y2 = pl.cy;
+        const cx = (x1 + x2) / 2;
+        const strokeW = Math.max(2.5, Math.min(14, (pl.count / Math.max(obls.length, 1)) * 34));
+        const strokeColor = pr.segment === 'Atacado' ? '#1B2A6B' : '#2F6BFF';
+        const op = focusProduct ? (active ? 0.72 : 0.08) : 0.28;
+        return `<path d="M ${x1} ${y1} C ${cx} ${y1}, ${cx} ${y2}, ${x2} ${y2}" fill="none" stroke="${strokeColor}" stroke-width="${strokeW.toFixed(1)}" stroke-opacity="${op}" stroke-linecap="round"><title>${escapeHtml(pr.label)} → ${pl.id}: ${pl.count} obrigação(ões) · ${formatBRL(pl.vol)}</title></path>`;
+      }).join('');
+
+      // Links Plano -> Situação das Obrigações
+      const linksPl2B = [];
+      col2.forEach(pl => {
+        const byBucket = {};
+        pl.linked.forEach(o => {
+          const bid = classifyObligationHealth(o);
+          if (!byBucket[bid]) byBucket[bid] = { count: 0, vol: 0 };
+          byBucket[bid].count += 1;
+          byBucket[bid].vol += o.amount.value;
+        });
+        Object.entries(byBucket).forEach(([bid, info]) => {
+          const bk = col3ById[bid];
+          if (!bk) return;
+          const active = !focusProduct || focusProduct === pl.productId;
+          const x1 = pl.x + pl.w;
+          const y1 = pl.cy;
+          const x2 = bk.x;
+          const y2 = bk.cy;
+          const cx = (x1 + x2) / 2;
+          const strokeW = Math.max(2.2, Math.min(13, (info.count / Math.max(obls.length, 1)) * 32));
+          const op = focusProduct ? (active ? 0.82 : 0.07) : 0.34;
+          linksPl2B.push(`<path d="M ${x1} ${y1} C ${cx} ${y1}, ${cx} ${y2}, ${x2} ${y2}" fill="none" stroke="${bk.color}" stroke-width="${strokeW.toFixed(1)}" stroke-opacity="${op}" stroke-linecap="round"><title>${pl.id} → ${escapeHtml(bk.label)}: ${info.count} obrigação(ões) · ${formatBRL(info.vol)}</title></path>`);
+        });
+      });
+
+      const focusedProdObj = focusProduct ? col1ById[focusProduct] : null;
+      const focusedObls = focusProduct ? obls.filter(o => o.owner.productId === focusProduct) : [];
+
+      return `
+        <div class="space-y-3">
+          <div class="w-full overflow-x-auto">
+            <svg viewBox="0 0 ${W} ${H}" class="w-full min-w-[560px] h-auto select-none" role="img" aria-label="Relação entre Produtos, Planos de Liquidação e Obrigações">
+              <!-- Títulos das 3 colunas -->
+              <text x="8" y="15" font-size="10" font-weight="700" fill="#64748B" letter-spacing="0.06em">1. PRODUTOS</text>
+              <text x="252" y="15" font-size="10" font-weight="700" fill="#64748B" letter-spacing="0.06em">2. PLANOS DE LIQUIDAÇÃO</text>
+              <text x="506" y="15" font-size="10" font-weight="700" fill="#64748B" letter-spacing="0.06em">3. OBRIGAÇÕES</text>
+
+              <!-- Fluxos -->
+              <g>${linksP2Pl}</g>
+              <g>${linksPl2B.join('')}</g>
+
+              <!-- Coluna 1: Produtos -->
+              ${col1.map(n => {
+                const active = !focusProduct || focusProduct === n.id;
+                const isSelected = focusProduct === n.id;
+                const barColor = n.segment === 'Atacado' ? '#152550' : '#2F6BFF';
+                return `
+                  <g onclick="toggleDashboardFocusProduct('${n.id}')" style="cursor:pointer; opacity:${active ? 1 : 0.35}; transition: opacity 150ms">
+                    <rect x="${n.x}" y="${n.y}" width="${n.w}" height="${n.h}" rx="8" fill="${isSelected ? '#E8F0FE' : '#F8FAFC'}" stroke="${isSelected ? '#2F6BFF' : '#D8DEEC'}" stroke-width="${isSelected ? 1.8 : 1}" />
+                    <rect x="${n.x}" y="${n.y}" width="4.5" height="${n.h}" rx="2" fill="${barColor}" />
+                    <text x="${n.x + 11}" y="${n.cy - (n.h > 34 ? 3 : -3.5)}" font-size="11" font-weight="700" fill="#152550">${escapeHtml(n.label)}</text>
+                    ${n.h > 34 ? `<text x="${n.x + 11}" y="${n.cy + 10}" font-size="9.5" fill="#64748B">${n.count} obr. · ${formatCompactBRL(n.vol)}</text>` : ''}
+                    <title>${escapeHtml(n.label)} (${n.segment}): ${n.count} obrigação(ões) · ${formatBRL(n.vol)} — clique para destacar</title>
+                  </g>
+                `;
+              }).join('')}
+
+              <!-- Coluna 2: Planos de Liquidação -->
+              ${col2.map(n => {
+                const active = !focusProduct || focusProduct === n.productId;
+                return `
+                  <g onclick="toggleDashboardFocusProduct('${n.productId}')" style="cursor:pointer; opacity:${active ? 1 : 0.32}; transition: opacity 150ms">
+                    <rect x="${n.x}" y="${n.y}" width="${n.w}" height="${n.h}" rx="8" fill="#FFFFFF" stroke="${active && focusProduct ? '#2F6BFF' : '#D8DEEC'}" stroke-width="${active && focusProduct ? 1.5 : 1}" />
+                    <text x="${n.x + 10}" y="${n.cy - (n.h > 34 ? 3 : -3.5)}" font-size="10" font-weight="700" font-family="ui-monospace, monospace" fill="#152550">${escapeHtml(n.id)}</text>
+                    ${n.h > 34 ? `<text x="${n.x + 10}" y="${n.cy + 10}" font-size="9.5" fill="#64748B">${n.count} obr. · ${formatCompactBRL(n.vol)}</text>` : ''}
+                    <title>Plano ${n.id} (${escapeHtml(labelProduct(n.productId))}): ${n.count} obrigação(ões) · ${formatBRL(n.vol)}</title>
+                  </g>
+                `;
+              }).join('')}
+
+              <!-- Coluna 3: Situação das Obrigações -->
+              ${col3.map(n => {
+                const focusedCount = focusProduct ? focusedObls.filter(o => classifyObligationHealth(o) === n.id).length : n.count;
+                const active = !focusProduct || focusedCount > 0;
+                return `
+                  <g onclick="navigateHealthPreset('${n.id}')" style="cursor:pointer; opacity:${active ? 1 : 0.32}; transition: opacity 150ms">
+                    <rect x="${n.x}" y="${n.y}" width="${n.w}" height="${n.h}" rx="8" fill="#FFFFFF" stroke="${n.color}" stroke-opacity="0.45" stroke-width="1.2" />
+                    <rect x="${n.x + n.w - 4.5}" y="${n.y}" width="4.5" height="${n.h}" rx="2" fill="${n.color}" />
+                    <text x="${n.x + 10}" y="${n.cy - (n.h > 36 ? 3 : -3.5)}" font-size="10.5" font-weight="700" fill="${n.color}">${escapeHtml(n.short)}</text>
+                    ${n.h > 36 ? `<text x="${n.x + 10}" y="${n.cy + 10}" font-size="9.5" fill="#64748B">${focusedCount} obr. · ${formatCompactBRL(focusProduct ? focusedObls.filter(o => classifyObligationHealth(o) === n.id).reduce((a, o) => a + o.amount.value, 0) : n.vol)}</text>` : ''}
+                    <title>${escapeHtml(n.label)}: ${focusedCount} obrigação(ões) — clique para filtrar na Esteira</title>
+                  </g>
+                `;
+              }).join('')}
+            </svg>
+          </div>
+
+          <!-- Rodapé interativo de destaque -->
+          <div class="rounded-xl bg-canvas border border-borderSubtle px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+            ${focusedProdObj ? `
+              <div class="text-navy-900">
+                <strong>${escapeHtml(focusedProdObj.label)}</strong> → <span class="font-mono">${focusedProdObj.plans.join(', ')}</span> → <strong>${focusedProdObj.count}</strong> obrigação(ões) (<span class="tabular-nums font-semibold">${formatBRL(focusedProdObj.vol)}</span>)
+              </div>
+              <div class="flex items-center gap-2">
+                <button onclick="store.update(s => { s.activeRoute='esteira'; s.esteiraOwnerFilter='${focusedProdObj.id}'; s.esteiraPreset='all'; }); window.location.hash='#/esteira';" class="text-royal-600 font-semibold hover:underline cursor-pointer">Abrir na Esteira →</button>
+                <button onclick="store.update(s => s.dashboardFocusProduct = null)" class="text-slate-500 hover:text-navy-900 font-semibold cursor-pointer">Limpar</button>
+              </div>
+            ` : `
+              <span class="text-slate-500">Clique em um <strong>Produto</strong> ou <strong>Plano</strong> no diagrama para isolar seus fluxos, ou clique na <strong>Situação</strong> para filtrar a Esteira.</span>
+              <div class="flex items-center gap-3 text-[10px] text-slate-500 shrink-0">
+                <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-navy-900"></span> Atacado</span>
+                <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-royal-600"></span> Varejo</span>
+              </div>
+            `}
+          </div>
+        </div>
+      `;
+    }
+
+    function toggleDashboardFocusProduct(productId) {
+      store.update(s => {
+        s.dashboardFocusProduct = s.dashboardFocusProduct === productId ? null : productId;
+      });
+    }
+
+    function navigateHealthPreset(bucketId) {
+      const presetMap = {
+        settled: 'all',
+        active: 'all',
+        attention: 'readback_pending',
+        blocked: 'readback_not_settled',
+      };
+      store.update(s => {
+        s.activeRoute = 'esteira';
+        s.esteiraPreset = presetMap[bucketId] || 'all';
+        if (s.dashboardFocusProduct) s.esteiraOwnerFilter = s.dashboardFocusProduct;
+      });
+      window.location.hash = '#/esteira';
+    }
+
     function renderDashboardView(state) {
       const obls = filterByGlobal(state.obligations, state);
+      const segPlans = state.plans.filter(p => state.segmentFilter === 'Todos' || p.segment === state.segmentFilter);
       const totalVol = obls.reduce((acc, o) => acc + o.amount.value, 0);
       const settled = obls.filter(o => o.status === 'SETTLED');
       const pendingRb = obls.filter(o => o.readback?.state === 'PENDING');
       const blockedRb = obls.filter(o => o.readback?.state === 'NOT_SETTLED');
       const delayed = obls.filter(o => o.delay?.isDelayed);
+      const metric = state.dashboardChartMetric || 'count';
+      const focusProduct = state.dashboardFocusProduct && segPlans.some(p => p.identification.owner.productId === state.dashboardFocusProduct)
+        ? state.dashboardFocusProduct
+        : null;
 
       const phaseStats = PHASES.map(p => {
         const list = obls.filter(o => o.phase === p.id);
@@ -1406,6 +1747,50 @@
               `).join('')}
             </div>
           </section>
+
+          <!-- Gráficos Relacionais: Planos × Obrigações e Produtos → Planos → Obrigações -->
+          <div class="grid grid-cols-1 xl:grid-cols-12 gap-5">
+            <!-- Gráfico 1: Obrigações por Plano de Liquidação -->
+            <section class="xl:col-span-5 bg-white rounded-2xl border border-borderLight p-5 shadow-card flex flex-col justify-between space-y-4">
+              <div class="space-y-3">
+                <div class="flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <h2 class="font-display font-bold text-base text-navy-900">Obrigações × Planos de Liquidação</h2>
+                    <p class="text-xs text-slate-500">Distribuição por plano e situação real das obrigações.</p>
+                  </div>
+                  <div class="inline-flex rounded-xl bg-canvas p-0.5 border border-borderLight shrink-0">
+                    <button onclick="store.update(s => s.dashboardChartMetric = 'count')" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer transition ${metric === 'count' ? 'bg-navy-900 text-white' : 'text-slate-600 hover:text-navy-900'}">Quantidade</button>
+                    <button onclick="store.update(s => s.dashboardChartMetric = 'volume')" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer transition ${metric === 'volume' ? 'bg-navy-900 text-white' : 'text-slate-600 hover:text-navy-900'}">Volume (R$)</button>
+                  </div>
+                </div>
+
+                <!-- Legenda das situações -->
+                <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-slate-500 pb-2 border-b border-borderSubtle">
+                  ${HEALTH_BUCKETS.map(b => `
+                    <span class="inline-flex items-center gap-1.5">
+                      <span class="w-2 h-2 rounded-full ${b.bgClass}"></span>
+                      <span>${b.short}</span>
+                    </span>
+                  `).join('')}
+                </div>
+
+                ${renderPlanObligationsChart(segPlans, obls, metric)}
+              </div>
+            </section>
+
+            <!-- Gráfico 2: Produtos → Planos de Liquidação → Obrigações -->
+            <section class="xl:col-span-7 bg-white rounded-2xl border border-borderLight p-5 shadow-card space-y-4">
+              <div class="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <h2 class="font-display font-bold text-base text-navy-900">Relação Produtos → Planos → Obrigações</h2>
+                  <p class="text-xs text-slate-500">Visão integrada de quais produtos acionam cada plano de liquidação e o desfecho atual de suas obrigações.</p>
+                </div>
+                <button onclick="navigate('planos')" class="text-xs font-semibold text-royal-600 hover:underline cursor-pointer shrink-0">Gerenciar Planos →</button>
+              </div>
+
+              ${renderProductPlanObligationFlow(segPlans, obls, metric, focusProduct)}
+            </section>
+          </div>
 
           <!-- Barramento de Eventos Oficiais -->
           <section class="bg-white rounded-2xl border border-borderLight p-5 shadow-card">
