@@ -1538,9 +1538,12 @@
                 const isRunning = runningState && runningState.agentId === ag.id;
                 const activeIdx = isRunning ? runningState.stepIndex : -1;
                 const steps = (ag.steps && ag.steps.length) ? ag.steps : ['Executar instrução'];
+                const inferredTools = (!ag.tools || !ag.tools.length) ? inferToolsFromInstruction(ag.instruction) : [];
                 const toolsText = (ag.tools && ag.tools.length)
                   ? ag.tools.map(id => TOOL_BY_ID[id]?.short || id).join(' · ')
-                  : 'Orientado pela instrução (somente leitura)';
+                  : (inferredTools.length
+                      ? `Livre (instrução → ${inferredTools.map(id => TOOL_BY_ID[id]?.short || id).join(' · ')})`
+                      : 'Somente leitura / análise');
 
                 return `
                   <div class="bg-white rounded-xl border ${isRunning ? 'border-bv-blue ring-2 ring-bv-blue/15' : 'border-bv-border'} p-5 flex flex-col justify-between gap-4 transition ${!ag.active ? 'opacity-70' : ''}">
