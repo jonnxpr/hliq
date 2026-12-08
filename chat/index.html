@@ -67,7 +67,7 @@
     /* =========================================================================
        1. ESTADO COMPARTILHADO COM O HLIQ + HISTÓRICO DO CHAT (LOCALSTORAGE)
        ========================================================================= */
-    const CHAT_THREADS_KEY = 'hliq_ia_chat_threads_v1';
+    const CHAT_THREADS_KEY = 'hliq_ia_chat_threads_v2';
 
     let hliqState = loadHliqState();
     let mobileSidebarOpen = false;
@@ -119,16 +119,16 @@
               table: {
                 columns: ['Obrigação', 'Produto', 'Tipo', 'Vencimento', 'Valor'],
                 rows: [
-                  ['OBL-01JCVQ2K9M44AT01', 'Capital de Giro', 'Alçada', '03/12/2026', 'R$ 4.850.000,00'],
-                  ['OBL-01JCVX0412CG02', 'Capital de Giro', 'Alçada', '04/12/2026', 'R$ 1.120.000,00'],
-                  ['OBL-01JCVY8L6A01AG23', 'Produtos Agro', 'Alçada', '03/12/2026', 'R$ 1.250.000,00'],
-                  ['OBL-01JCVX9G8C01CS19', 'Consórcio', 'Plano', '03/12/2026', 'R$ 126.000,00'],
-                  ['OBL-01JCVX0412CS03', 'Consignado CLT', 'Plano', '04/12/2026', 'R$ 19.800,00'],
-                  ['OBL-01JCVP8YQ6J83S2F', 'Consignado CLT', 'Plano', '03/12/2026', 'R$ 1.500,00'],
+                  ['OBL-01JCVQ2K9M44AT01', 'Capital de Giro', 'Alçada', '14/01/2027', 'R$ 4.850.000,00'],
+                  ['OBL-01JCVX1501CG02', 'Capital de Giro', 'Alçada', '15/01/2027', 'R$ 1.120.000,00'],
+                  ['OBL-01JCVY8L6A01AG23', 'Produtos Agro', 'Alçada', '14/01/2027', 'R$ 1.250.000,00'],
+                  ['OBL-01JCVX9G8C01CS19', 'Consórcio', 'Plano', '14/01/2027', 'R$ 126.000,00'],
+                  ['OBL-01JCVX1501CS03', 'Consignado CLT', 'Plano', '15/01/2027', 'R$ 19.800,00'],
+                  ['OBL-01JCVP8YQ6J83S2F', 'Consignado CLT', 'Plano', '14/01/2027', 'R$ 1.500,00'],
                 ],
               },
               suggestions: [
-                'Aprovar readback da OBL-01JCVX0412CG02',
+                'Aprovar readback da OBL-01JCVX1501CG02',
                 'Quais obrigações estão com atraso?',
               ],
             },
@@ -176,14 +176,14 @@
               table: {
                 columns: ['Obrigação', 'Contrato', 'Vencimento', 'Status', 'Valor'],
                 rows: [
-                  ['OBL-01JCVQ2K9M44AT01', 'CIB-GIRO-2026-441', '03/12/2026', 'Aguardando Alçada', 'R$ 4.850.000,00'],
-                  ['OBL-01JCVR9M5Q45ST04', 'CIB-GIRO-2026-445', '03/12/2026', 'Em Execução', 'R$ 2.350.000,00'],
-                  ['OBL-01JCVX0412CG02', 'CIB-GIRO-0412-02', '04/12/2026', 'Aguardando Alçada', 'R$ 1.120.000,00'],
+                  ['OBL-01JCVQ2K9M44AT01', 'CIB-GIRO-2026-441', '14/01/2027', 'Aguardando Alçada', 'R$ 4.850.000,00'],
+                  ['OBL-01JCVR9M5Q45ST04', 'CIB-GIRO-2026-445', '14/01/2027', 'Em Execução', 'R$ 2.350.000,00'],
+                  ['OBL-01JCVX1501CG02', 'CIB-GIRO-1501-02', '15/01/2027', 'Aguardando Alçada', 'R$ 1.120.000,00'],
                 ],
               },
               suggestions: [
                 'Consultar plano de Capital de Giro',
-                'Cancele as obrigações do dia 04.12',
+                'Cancele as obrigações do dia 15.01',
               ],
             },
           ],
@@ -251,12 +251,12 @@
       return `${y}-${m}-${day}`;
     }
 
-    function getPreviousWeekday(targetDayOfWeek, refDate = new Date()) {
+    function getNextWeekday(targetDayOfWeek, refDate = new Date()) {
       // 0=dom, 1=seg, 2=ter, 3=qua, 4=qui, 5=sex, 6=sab
       const d = new Date(refDate.getFullYear(), refDate.getMonth(), refDate.getDate());
-      let diff = (d.getDay() - targetDayOfWeek + 7) % 7;
-      if (diff === 0) diff = 7; // "sexta-feira passada" numa sexta -> sexta anterior
-      d.setDate(d.getDate() - diff);
+      let diff = (targetDayOfWeek - d.getDay() + 7) % 7;
+      if (diff === 0) diff = 7;
+      d.setDate(d.getDate() + diff);
       return d;
     }
 
@@ -269,42 +269,49 @@
         outubro: 10, out: 10, novembro: 11, nov: 11, dezembro: 12, dez: 12,
       };
 
-      // 1. Data numérica explícita: 04.12.2026, 04/12/2026, 04.12, 04/12, 04-12
+      function inferYear(mm, dd, explicitYear) {
+        if (explicitYear) {
+          let y = Number(explicitYear);
+          return y < 100 ? y + 2000 : y;
+        }
+        const suffix = `-${String(mm).padStart(2, '0')}-${String(dd).padStart(2, '0')}`;
+        const matched = (obligations || []).find(o => o.dueDate && o.dueDate.endsWith(suffix));
+        return matched ? Number(matched.dueDate.slice(0, 4)) : 2027;
+      }
+
+      // 1. Data numérica explícita: 15.01.2027, 15/01/2027, 15.01, 15/01, 15-01
       const numMatch = t.match(/\b(\d{1,2})[./-](\d{1,2})(?:[./-](\d{2,4}))?\b/);
       if (numMatch) {
         const dd = Number(numMatch[1]);
         const mm = Number(numMatch[2]);
         if (dd >= 1 && dd <= 31 && mm >= 1 && mm <= 12) {
-          let yy = numMatch[3] ? Number(numMatch[3]) : 2026;
-          if (yy < 100) yy += 2000;
+          const yy = inferYear(mm, dd, numMatch[3]);
           const iso = `${yy}-${String(mm).padStart(2, '0')}-${String(dd).padStart(2, '0')}`;
           return { iso, br: formatDateBR(iso), label: formatDateBR(iso), source: 'exata' };
         }
       }
 
-      // 2. Data por extenso: "4 de dezembro", "04 dez"
-      const extMatch = t.match(/\b(\d{1,2})\s*(?:de\s+)?(janeiro|jan|fevereiro|fev|marco|mar|abril|abr|maio|mai|junho|jun|julho|jul|agosto|ago|setembro|set|outubro|out|novembro|nov|dezembro|dez)\b/);
+      // 2. Data por extenso: "15 de janeiro", "15 jan"
+      const extMatch = t.match(/\b(\d{1,2})\s*(?:de\s+)?(janeiro|jan|fevereiro|fev|marco|mar|abril|abr|maio|mai|junho|jun|julho|jul|agosto|ago|setembro|set|outubro|out|novembro|nov|dezembro|dez)(?:\s+de\s+(\d{4}))?\b/);
       if (extMatch) {
         const dd = Number(extMatch[1]);
         const mm = months[extMatch[2]];
         if (dd >= 1 && dd <= 31 && mm) {
-          const iso = `2026-${String(mm).padStart(2, '0')}-${String(dd).padStart(2, '0')}`;
+          const yy = inferYear(mm, dd, extMatch[3]);
+          const iso = `${yy}-${String(mm).padStart(2, '0')}-${String(dd).padStart(2, '0')}`;
           return { iso, br: formatDateBR(iso), label: formatDateBR(iso), source: 'extenso' };
         }
       }
 
-      // 3. Dia da semana relativo: "sexta-feira passada", "sexta passada", "ultima sexta"
-      const weekdays = [
-        { rx: /\b(sexta(?:-feira)?\s+passada|ultima\s+sexta(?:-feira)?)\b/, dow: 5, name: 'sexta-feira passada', demoFallback: '2026-12-04' },
-        { rx: /\b(quinta(?:-feira)?\s+passada|ultima\s+quinta(?:-feira)?)\b/, dow: 4, name: 'quinta-feira passada', demoFallback: '2026-12-03' },
-        { rx: /\b(quarta(?:-feira)?\s+passada|ultima\s+quarta(?:-feira)?)\b/, dow: 3, name: 'quarta-feira passada', demoFallback: '2026-12-02' },
-        { rx: /\b(terca(?:-feira)?\s+passada|ultima\s+terca(?:-feira)?)\b/, dow: 2, name: 'terça-feira passada', demoFallback: null },
-        { rx: /\b(segunda(?:-feira)?\s+passada|ultima\s+segunda(?:-feira)?)\b/, dow: 1, name: 'segunda-feira passada', demoFallback: null },
+      // 3. Dia da semana relativo futuro: "próxima sexta-feira", "sexta que vem", "desta sexta"
+      const futureWeekdays = [
+        { rx: /\b(proxima\s+sexta(?:-feira)?|sexta(?:-feira)?\s+que\s+vem|(?:desta|nesta)\s+sexta(?:-feira)?)\b/, dow: 5, name: 'próxima sexta-feira', demoFallback: '2027-01-15' },
+        { rx: /\b(proxima\s+quinta(?:-feira)?|quinta(?:-feira)?\s+que\s+vem|(?:desta|nesta)\s+quinta(?:-feira)?)\b/, dow: 4, name: 'próxima quinta-feira', demoFallback: '2027-01-14' },
+        { rx: /\b(proxima\s+quarta(?:-feira)?|quarta(?:-feira)?\s+que\s+vem|(?:desta|nesta)\s+quarta(?:-feira)?)\b/, dow: 3, name: 'próxima quarta-feira', demoFallback: '2027-01-13' },
       ];
-      for (const wd of weekdays) {
+      for (const wd of futureWeekdays) {
         if (wd.rx.test(t)) {
-          let iso = toIsoDate(getPreviousWeekday(wd.dow));
-          // Se em outra semana de demo não houver massa na sexta calculada, alinha à sexta do cenário (04/12/2026)
+          let iso = toIsoDate(getNextWeekday(wd.dow));
           if (wd.demoFallback && !(obligations || []).some(o => o.dueDate === iso) && (obligations || []).some(o => o.dueDate === wd.demoFallback)) {
             iso = wd.demoFallback;
           }
@@ -312,15 +319,15 @@
         }
       }
 
-      // 4. "ontem" / "hoje"
-      if (/\bontem\b/.test(t)) {
+      // 4. "amanhã"
+      if (/\bamanha\b/.test(t)) {
         const d = new Date();
-        d.setDate(d.getDate() - 1);
+        d.setDate(d.getDate() + 1);
         let iso = toIsoDate(d);
-        if (!(obligations || []).some(o => o.dueDate === iso) && (obligations || []).some(o => o.dueDate === '2026-12-03')) {
-          iso = '2026-12-03';
+        if (!(obligations || []).some(o => o.dueDate === iso) && (obligations || []).some(o => o.dueDate === '2027-01-15')) {
+          iso = '2027-01-15';
         }
-        return { iso, br: formatDateBR(iso), label: `${formatDateBR(iso)} (ontem)`, source: 'relativa' };
+        return { iso, br: formatDateBR(iso), label: `${formatDateBR(iso)} (amanhã)`, source: 'relativa' };
       }
 
       return null;
@@ -441,11 +448,11 @@
 
           if (parts.length === 0) {
             return {
-              text: 'Para cancelar com segurança, informe o código da obrigação (ex.: OBL-01JCVX0412VE01), a data (ex.: 04.12 ou sexta-feira passada) ou o produto.',
+              text: 'Para cancelar com segurança, informe o código da obrigação (ex.: OBL-01JCVX1501VE01), a data (ex.: 15.01 ou próxima sexta-feira) ou o produto.',
               suggestions: [
-                'Cancele todas as obrigações de sexta-feira passada',
-                'Cancele as obrigações do dia 04.12',
-                'Cancele a obrigação OBL-01JCVX0412VE01',
+                'Cancele todas as obrigações da próxima sexta-feira',
+                'Cancele as obrigações do dia 15.01',
+                'Cancele a obrigação OBL-01JCVX1501VE01',
               ],
             };
           }
@@ -455,7 +462,7 @@
           return {
             text: `Não encontrei obrigações correspondentes a ${scopeDesc || 'esse critério'} no HLIQ.`,
             suggestions: [
-              'Cancele as obrigações do dia 04.12',
+              'Cancele as obrigações do dia 15.01',
               'Quais obrigações estão pendentes de readback?',
             ],
           };
@@ -684,7 +691,7 @@
           ],
           suggestions: [
             'Quais obrigações estão pendentes de readback?',
-            'Cancele todas as obrigações de sexta-feira passada',
+            'Cancele todas as obrigações da próxima sexta-feira',
             'Identifique as entradas sem vínculo da Conta Reserva',
           ],
         };
@@ -771,8 +778,8 @@
       return {
         text: 'Posso consultar obrigações e planos no HLIQ, cancelar individualmente ou em lote por data, aprovar/recusar readbacks e identificar entradas sem vínculo na Conta Reserva. Experimente um dos comandos abaixo:',
         suggestions: [
-          'Cancele todas as obrigações de sexta-feira passada',
-          'Cancele as obrigações do dia 04.12',
+          'Cancele todas as obrigações da próxima sexta-feira',
+          'Cancele as obrigações do dia 15.01',
           'Quais obrigações estão pendentes de readback?',
           'Identifique as entradas sem vínculo da Conta Reserva',
         ],
@@ -1157,9 +1164,9 @@
 
       const starterCards = [
         {
-          prompt: 'Cancele todas as obrigações de sexta-feira passada',
-          title: 'Cancelar obrigações de sexta-feira passada',
-          desc: 'Resolve para 04/12/2026 com prévia e confirmação',
+          prompt: 'Cancele todas as obrigações da próxima sexta-feira',
+          title: 'Cancelar obrigações da próxima sexta-feira',
+          desc: 'Resolve para 15/01/2027 com prévia e confirmação',
         },
         {
           prompt: 'Quais obrigações estão pendentes de readback?',
@@ -1179,9 +1186,9 @@
       ];
 
       const quickChips = [
-        'Cancele as obrigações do dia 04.12',
+        'Cancele as obrigações do dia 15.01',
         'Quais obrigações estão com atraso?',
-        'Aprovar readback da OBL-01JCVX0412CG02',
+        'Aprovar readback da OBL-01JCVX1501CG02',
         'Consultar plano de Capital de Giro',
       ];
 
@@ -1302,7 +1309,7 @@
                 <textarea
                   id="chat-input"
                   rows="1"
-                  placeholder="Comande ou consulte o HLIQ (ex.: Cancele as obrigações do dia 04.12)..."
+                  placeholder="Comande ou consulte o HLIQ (ex.: Cancele as obrigações do dia 15.01)..."
                   onkeydown="handleComposerKeydown(event)"
                   oninput="autoGrowTextarea(this)"
                   class="flex-1 resize-none border-0 bg-transparent text-sm text-bv-navy placeholder:text-slate-400 focus:outline-none py-1 max-h-36"
