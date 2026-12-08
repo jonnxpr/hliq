@@ -1073,9 +1073,8 @@
               </button>
             </div>
           ` : isConfirmed && act.resultText ? `
-            <div class="px-4 py-2.5 bg-semGreen-bg/40 border-t border-semGreen-text/15 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div class="px-4 py-2.5 bg-semGreen-bg/40 border-t border-semGreen-text/15 text-xs">
               <span class="text-semGreen-text font-medium">${escapeHtml(act.resultText)}</span>
-              <a href="../#/esteira" target="_blank" rel="noopener" class="text-bv-blue font-semibold hover:underline">Ver no HLIQ ↗</a>
             </div>
           ` : ''}
         </div>
@@ -1236,23 +1235,11 @@
             </div>
           </div>
 
-          <!-- Rodapé Sincronização HLIQ -->
-          <div class="p-3.5 border-t border-bv-border bg-white/60 space-y-2.5">
-            <div class="flex items-center justify-between text-[11px]">
-              <span class="inline-flex items-center gap-1.5 font-medium text-bv-navy">
-                <span class="w-2 h-2 rounded-full bg-bv-cyan"></span>
-                Conectado ao HLIQ
-              </span>
-              <span class="text-slate-400 tabular-nums">${obls.length} obrig.</span>
-            </div>
-            <div class="flex items-center gap-2">
-              <a href="../" target="_blank" rel="noopener" class="flex-1 text-center py-1.5 px-2.5 rounded-lg border border-bv-border bg-white hover:border-bv-blue hover:text-bv-blue text-[11px] font-semibold text-bv-navy transition">
-                Abrir HLIQ ↗
-              </a>
-              <button onclick="resetDemoAll()" title="Restaurar dados iniciais do HLIQ e histórico do Chat" class="py-1.5 px-2.5 rounded-lg border border-bv-border bg-white hover:bg-bv-ice text-[11px] font-medium text-slate-500 hover:text-bv-navy transition cursor-pointer">
-                Restaurar
-              </button>
-            </div>
+          <!-- Rodapé -->
+          <div class="p-3.5 border-t border-bv-border bg-white/60">
+            <button onclick="resetDemoAll()" title="Restaurar dados iniciais e histórico do Chat" class="w-full py-1.5 px-2.5 rounded-lg border border-bv-border bg-white hover:bg-bv-ice text-[11px] font-medium text-slate-500 hover:text-bv-navy transition cursor-pointer">
+              Restaurar cenário inicial
+            </button>
           </div>
         </aside>
 
@@ -1268,7 +1255,6 @@
             </div>
             <div class="flex items-center gap-3 text-xs text-slate-500 shrink-0">
               <span class="hidden sm:inline tabular-nums">${pendingRb} readback(s) · ${cancelledCount} cancelada(s)</span>
-              <a href="../#/esteira" target="_blank" rel="noopener" class="text-bv-blue font-semibold hover:underline">Esteira HLIQ ↗</a>
             </div>
           </header>
 
@@ -1339,7 +1325,7 @@
                 </button>
               </div>
               <div class="text-center text-[11px] text-slate-400 mt-2">
-                Sincronizado em tempo real com o HLIQ · Alterações exigem confirmação em 1 clique.
+                Alterações exigem confirmação em 1 clique.
               </div>
             </div>
           </div>
