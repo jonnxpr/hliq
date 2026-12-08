@@ -1154,9 +1154,6 @@
     function render() {
       refreshHliqFromStorage();
       const activeThread = getActiveThread();
-      const obls = hliqState.obligations || [];
-      const pendingRb = obls.filter(o => o.readback?.state === 'PENDING').length;
-      const cancelledCount = obls.filter(o => o.status === 'CANCELLED').length;
 
       const starterCards = [
         {
@@ -1252,9 +1249,6 @@
                 <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16"/></svg>
               </button>
               <span class="font-display font-semibold text-sm text-bv-navy truncate">${activeThread ? escapeHtml(activeThread.title) : 'Nova conversa'}</span>
-            </div>
-            <div class="flex items-center gap-3 text-xs text-slate-500 shrink-0">
-              <span class="hidden sm:inline tabular-nums">${pendingRb} readback(s) · ${cancelledCount} cancelada(s)</span>
             </div>
           </header>
 
