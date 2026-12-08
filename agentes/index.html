@@ -58,49 +58,47 @@
   <script src="../shared/hliq-data.js"></script>
   <script>
     /* =========================================================================
-       1. ESTADO DOS AGENTES, APROVAÇÕES E EXECUÇÕES + SYNC COM O HLIQ
+       1. CATÁLOGO DE FERRAMENTAS OPCIONAIS DO HLIQ (PERMISSÕES) & TEMPLATES
        ========================================================================= */
-    const AGENTS_STORE_KEY = 'hliq_ia_agents_v1';
+    const AGENTS_STORE_KEY = 'hliq_ia_agents_v2';
 
-    const ACTION_GROUPS = [
+    const TOOL_GROUPS = [
       {
         label: 'Validação & Readback',
         items: [
-          { id: 'APPROVE_PLAN_READBACK', label: 'Confirmar Readback do Plano', short: 'Confirmar Plano' },
-          { id: 'APPROVE_APPROVAL_READBACK', label: 'Aprovar Readback de Alçada', short: 'Aprovar Alçada' },
-          { id: 'BLOCK_READBACK', label: 'Recusar Readback e Bloquear Liquidação', short: 'Bloquear Readback' },
+          { id: 'APPROVE_PLAN_READBACK', label: 'Confirmar Readback do Plano', short: 'Confirmar Plano', mutates: true },
+          { id: 'APPROVE_APPROVAL_READBACK', label: 'Aprovar Readback de Alçada', short: 'Aprovar Alçada', mutates: true },
+          { id: 'BLOCK_READBACK', label: 'Recusar Readback e Bloquear', short: 'Bloquear Readback', mutates: true },
         ],
       },
       {
         label: 'Janela, Execução & Fallback',
         items: [
-          { id: 'DISPATCH_FROM_WINDOW', label: 'Liberar da Janela e Disparar Liquidação', short: 'Disparar da Janela' },
-          { id: 'RESCHEDULE_NEXT_WINDOW', label: 'Reagendar Pós-Corte para Próxima Janela Útil', short: 'Reagendar Janela' },
-          { id: 'TRIGGER_SCHEME_FALLBACK', label: 'Acionar Fallback para Próximo Arranjo do Plano', short: 'Fallback Arranjo' },
-          { id: 'CONFIRM_SETTLEMENT', label: 'Confirmar Retorno e Liquidar Obrigação', short: 'Confirmar Liquidação' },
-          { id: 'CANCEL_OBLIGATIONS', label: 'Cancelar Obrigações Elegíveis', short: 'Cancelar Obrigação' },
+          { id: 'DISPATCH_FROM_WINDOW', label: 'Liberar da Janela e Disparar', short: 'Disparar da Janela', mutates: true },
+          { id: 'RESCHEDULE_NEXT_WINDOW', label: 'Reagendar Próxima Janela Útil', short: 'Reagendar Janela', mutates: true },
+          { id: 'TRIGGER_SCHEME_FALLBACK', label: 'Acionar Fallback de Arranjo', short: 'Fallback Arranjo', mutates: true },
+          { id: 'CONFIRM_SETTLEMENT', label: 'Confirmar Liquidação', short: 'Confirmar Liquidação', mutates: true },
+          { id: 'CANCEL_OBLIGATIONS', label: 'Cancelar Obrigações', short: 'Cancelar Obrigação', mutates: true },
         ],
       },
       {
         label: 'Recebimentos & Conta Reserva',
         items: [
-          { id: 'MATCH_RESERVE', label: 'Identificar e Vincular Entradas da Conta Reserva', short: 'Vincular Reserva' },
+          { id: 'MATCH_RESERVE', label: 'Vincular Entradas da Conta Reserva', short: 'Vincular Reserva', mutates: true },
         ],
       },
       {
         label: 'Notificações & Monitoramento',
         items: [
-          { id: 'NOTIFY_PRODUCT', label: 'Notificar Recursos / Status ao Produto ou Cliente', short: 'Notificar Produto' },
-          { id: 'ALERT_SLA_DELAY', label: 'Alertar e Escalonar Atrasos / Exceções de SLA', short: 'Escalonar Atrasos' },
+          { id: 'NOTIFY_PRODUCT', label: 'Notificar Produto / Cliente', short: 'Notificar Produto', mutates: false },
+          { id: 'ALERT_SLA_DELAY', label: 'Escalonar Atrasos / SLA', short: 'Escalonar Atrasos', mutates: false },
         ],
       },
     ];
 
-    const ACTION_TYPES = Object.fromEntries(
-      ACTION_GROUPS.flatMap(g => g.items.map(it => [it.id, it]))
+    const TOOL_BY_ID = Object.fromEntries(
+      TOOL_GROUPS.flatMap(g => g.items.map(it => [it.id, it]))
     );
-    // Compatibilidade com agentes já salvos anteriormente
-    ACTION_TYPES.RESOLVE_READBACK = { id: 'APPROVE_APPROVAL_READBACK', label: 'Aprovar Readback de Alçada', short: 'Aprovar Alçada' };
 
     const DIRECTION_SCOPES = {
       ALL: 'Todos os fluxos',
@@ -116,85 +114,115 @@
 
     const AGENT_TEMPLATES = [
       {
-        id: 'tpl-cancel',
-        label: 'Cancelamento (Rodas)',
-        name: 'Cancelamento automático — Contratos Portados',
+        id: 'tpl-rodas',
+        label: 'Rodas (Contratos Portados)',
+        name: 'Cancelamento automático — Financiamento Rodas (Contratos Portados)',
         productId: 'VEICULOS',
         directionScope: 'CASHOUT',
         triggerType: 'EVENT',
-        triggerDetail: 'Contrato portado',
-        actionType: 'CANCEL_OBLIGATIONS',
+        triggerDetail: 'Aviso de contrato portado',
         governance: 'AUTO',
-        ruleText: 'Monitora desembolsos de financiamento Rodas sinalizados como portados e cancela automaticamente antes do disparo no arranjo.',
+        tools: ['CANCEL_OBLIGATIONS', 'NOTIFY_PRODUCT'],
+        instruction: 'Ao receber aviso de portabilidade, localizar desembolsos de Financiamento Rodas em aberto sinalizados como portados, cancelar a obrigação no HLIQ antes do disparo no arranjo e notificar o produto.',
+        steps: [
+          'Receber aviso de portabilidade',
+          'Identificar contrato em aberto',
+          'Cancelar obrigação no HLIQ',
+          'Notificar produto Rodas',
+        ],
       },
       {
-        id: 'tpl-notify',
-        label: 'Notificação CIB',
-        name: 'Notificação de recursos — Mesa CIB (Derivativos)',
+        id: 'tpl-cib',
+        label: 'Notificação CIB (Derivativos)',
+        name: 'Notificação de recursos — Clientes CIB (Derivativos)',
         productId: 'DERIVATIVOS',
         directionScope: 'ALL',
         triggerType: 'EVENT',
         triggerDetail: 'Liquidação ou ajuste NDF',
-        actionType: 'NOTIFY_PRODUCT',
         governance: 'AUTO',
-        ruleText: 'Consolida status, contraparte, valor e arranjo das movimentações de Derivativos e dispara notificação estruturada para a mesa CIB e cliente.',
+        tools: ['NOTIFY_PRODUCT'],
+        instruction: 'Acompanhar movimentações de Derivativos CIB e disparar notificação estruturada para a mesa e cliente com status, contraparte, valor e arranjo (TED / STR), sem alterar obrigações.',
+        steps: [
+          'Ouvir liquidação de Derivativos',
+          'Notificar Mesa CIB e cliente',
+        ],
       },
       {
-        id: 'tpl-reserve',
-        label: 'Conta Reserva',
-        name: 'Identificação de Conta Reserva — Sem vínculo',
+        id: 'tpl-reserva',
+        label: 'Identificação Conta Reserva',
+        name: 'Identificação de Conta Reserva — Recebimentos sem vínculo',
         productId: 'ALL',
         directionScope: 'CASHIN',
         triggerType: 'SCHEDULE',
         triggerDetail: 'A cada 15 min',
-        actionType: 'MATCH_RESERVE',
         governance: 'APPROVAL',
-        ruleText: 'Cruza entradas sem vínculo da Conta Reserva contra obrigações de Recebimento em aberto por valor, pagador e arranjo, propondo shortlist para aprovação.',
+        tools: ['MATCH_RESERVE'],
+        instruction: 'Cruzar entradas sem vínculo na Conta Reserva contra obrigações de Recebimento em aberto (valor, pagador, segmento e arranjo) e submeter a shortlist ranqueada para aprovação humana.',
+        steps: [
+          'Cruzar sinais da Conta Reserva',
+          'Montar shortlist ranqueada',
+          'Submeter vínculo para aprovação',
+        ],
       },
       {
-        id: 'tpl-alcada',
-        label: 'Readback de Alçada',
+        id: 'tpl-giro',
+        label: 'Readback pré-corte (Giro)',
         name: 'Escalonamento de Readback pré-corte — Capital de Giro',
         productId: 'CAPITAL-GIRO',
         directionScope: 'CASHOUT',
         triggerType: 'SCHEDULE',
         triggerDetail: '16:00 dias úteis',
-        actionType: 'APPROVE_APPROVAL_READBACK',
         governance: 'APPROVAL',
-        ruleText: 'Verifica desembolsos com readback de alçada pendente antes do horário de corte (17:00) e propõe aprovação para liquidação via TED / STR.',
+        tools: ['APPROVE_APPROVAL_READBACK', 'NOTIFY_PRODUCT'],
+        instruction: 'Verificar desembolsos de Capital de Giro com readback de alçada pendente antes do corte das 17:00, propor liberação para aprovação humana e notificar a Mesa Atacado.',
+        steps: [
+          'Verificar alçadas pendentes às 16:00',
+          'Avaliar exposição pré-corte',
+          'Submeter liberação para aprovação',
+          'Notificar Mesa Atacado',
+        ],
       },
       {
         id: 'tpl-fallback',
-        label: 'Fallback de Arranjo',
-        name: 'Fallback automático Pix → TED / STR',
+        label: 'Fallback Pix → TED',
+        name: 'Fallback automático de arranjo (Pix → TED / STR)',
         productId: 'ALL',
         directionScope: 'CASHOUT',
         triggerType: 'EVENT',
-        triggerDetail: 'Falha ou indisponibilidade Pix',
-        actionType: 'TRIGGER_SCHEME_FALLBACK',
+        triggerDetail: 'Falha ou lentidão no Pix',
         governance: 'AUTO',
-        ruleText: 'Detecta falha ou atraso no arranjo primário e aciona automaticamente o próximo arranjo previsto no Plano de Liquidação respeitando o limite de retentativas.',
+        tools: ['TRIGGER_SCHEME_FALLBACK', 'ALERT_SLA_DELAY'],
+        instruction: 'Detectar falha ou atraso no arranjo primário, acionar automaticamente o próximo arranjo previsto no Plano de Liquidação dentro do limite de tentativas e escalonar alerta operacional.',
+        steps: [
+          'Detectar falha no arranjo',
+          'Acionar fallback do plano',
+          'Escalonar alerta operacional',
+        ],
       },
       {
-        id: 'tpl-sla',
-        label: 'Escalonar Atrasos',
-        name: 'Monitoramento e Escalonamento de SLA',
+        id: 'tpl-analitico',
+        label: 'Monitoramento livre (só leitura)',
+        name: 'Resumo executivo de atrasos e exceções',
         productId: 'ALL',
         directionScope: 'ALL',
-        triggerType: 'SCHEDULE',
-        triggerDetail: 'A cada 10 min',
-        actionType: 'ALERT_SLA_DELAY',
+        triggerType: 'MANUAL',
+        triggerDetail: 'Sob demanda',
         governance: 'AUTO',
-        ruleText: 'Monitora obrigações com atraso operacional, falha de arranjo ou bloqueio no readback e dispara resumo de escalonamento para a mesa de operações.',
+        tools: [],
+        instruction: 'Consultar obrigações com atraso operacional ou bloqueio no readback e gerar um resumo consolidado para o time de operações, sem realizar alterações no HLIQ.',
+        steps: [
+          'Consolidar atrasos e bloqueios',
+          'Gerar resumo operacional',
+        ],
       },
     ];
 
     function createInitialAgentsStore() {
       return {
-        activeTab: 'agents', // 'agents' | 'approvals' | 'runs'
+        activeTab: 'agents',
         segmentFilter: 'Todos',
-        statusFilter: 'ALL', // 'ALL' | 'ACTIVE' | 'PAUSED'
-        approvalFilter: 'PENDING', // 'PENDING' | 'HISTORY'
+        statusFilter: 'ALL',
+        approvalFilter: 'PENDING',
         searchQuery: '',
         expandedRunId: null,
         agents: [
@@ -202,14 +230,20 @@
             id: 'agt-rodas-portados',
             name: 'Cancelamento automático — Financiamento Rodas (Contratos Portados)',
             productId: 'VEICULOS',
+            directionScope: 'CASHOUT',
             segment: 'Varejo',
             triggerType: 'EVENT',
-            triggerDetail: 'Contrato portado',
-            actionType: 'CANCEL_OBLIGATIONS',
+            triggerDetail: 'Aviso de contrato portado',
             governance: 'AUTO',
             active: true,
-            ruleText: 'Identifica desembolsos de Financiamento Rodas sinalizados por portabilidade ainda não liquidados e executa cancelamento automático antes do envio ao arranjo.',
-            pipeline: ['Parsing Rodas', 'Sinal portabilidade', 'Cancelar obrigação'],
+            tools: ['CANCEL_OBLIGATIONS', 'NOTIFY_PRODUCT'],
+            instruction: 'Ao receber aviso de portabilidade, localizar desembolsos de Financiamento Rodas em aberto sinalizados como portados, cancelar a obrigação no HLIQ antes do disparo no arranjo e notificar o produto.',
+            steps: [
+              'Receber aviso de portabilidade',
+              'Identificar contrato em aberto',
+              'Cancelar obrigação no HLIQ',
+              'Notificar produto Rodas',
+            ],
             lastRunAt: 'Hoje · 14:15',
             lastRunSummary: 'Monitoramento ativo (1 elegível)',
             runsCount: 14,
@@ -218,14 +252,18 @@
             id: 'agt-cib-derivativos',
             name: 'Notificação de recursos — Clientes CIB (Derivativos)',
             productId: 'DERIVATIVOS',
+            directionScope: 'ALL',
             segment: 'Atacado',
             triggerType: 'EVENT',
             triggerDetail: 'Liquidação / Ajuste NDF',
-            actionType: 'NOTIFY_PRODUCT',
             governance: 'AUTO',
             active: true,
-            ruleText: 'Extrai status, contraparte, valor e arranjo (TED / STR) das liquidações de Derivativos CIB e dispara aviso estruturado de disponibilidade de recursos.',
-            pipeline: ['Parsing Derivativos', 'Status + contexto', 'Notificar CIB'],
+            tools: ['NOTIFY_PRODUCT'],
+            instruction: 'Acompanhar movimentações de Derivativos CIB e disparar notificação estruturada para a mesa e cliente com status, contraparte, valor e arranjo (TED / STR), sem alterar obrigações.',
+            steps: [
+              'Ouvir liquidação de Derivativos',
+              'Notificar Mesa CIB e cliente',
+            ],
             lastRunAt: 'Hoje · 11:37',
             lastRunSummary: '1 notificação enviada (NDF-USD-2026-615)',
             runsCount: 9,
@@ -234,14 +272,19 @@
             id: 'agt-conta-reserva',
             name: 'Identificação de Conta Reserva — Recebimentos sem vínculo',
             productId: 'ALL',
+            directionScope: 'CASHIN',
             segment: 'Todos',
             triggerType: 'SCHEDULE',
             triggerDetail: 'A cada 15 min',
-            actionType: 'MATCH_RESERVE',
             governance: 'APPROVAL',
             active: true,
-            ruleText: 'Cruza entradas sem identificação na Conta Reserva contra obrigações de Recebimento em aberto (valor, pagador, segmento e arranjo) e submete shortlist para aprovação.',
-            pipeline: ['Parsing Reserva', 'Score de aderência', 'Fila de aprovação'],
+            tools: ['MATCH_RESERVE'],
+            instruction: 'Cruzar entradas sem vínculo na Conta Reserva contra obrigações de Recebimento em aberto (valor, pagador, segmento e arranjo) e submeter shortlist ranqueada para aprovação humana.',
+            steps: [
+              'Cruzar sinais da Conta Reserva',
+              'Montar shortlist ranqueada',
+              'Submeter vínculo para aprovação',
+            ],
             lastRunAt: 'Hoje · 13:45',
             lastRunSummary: 'Aguardando próximo ciclo',
             runsCount: 22,
@@ -250,14 +293,20 @@
             id: 'agt-giro-readback',
             name: 'Escalonamento de Readback pré-corte — Capital de Giro',
             productId: 'CAPITAL-GIRO',
+            directionScope: 'CASHOUT',
             segment: 'Atacado',
             triggerType: 'SCHEDULE',
             triggerDetail: '16:00 dias úteis',
-            actionType: 'APPROVE_APPROVAL_READBACK',
             governance: 'APPROVAL',
             active: true,
-            ruleText: 'Monitora obrigações de Capital de Giro com readback de alçada pendente próximo ao corte de 17:00 e propõe aprovação para liquidação via TED / STR.',
-            pipeline: ['Parsing Clearing', 'Alçada < 17:00', 'Propor liberação'],
+            tools: ['APPROVE_APPROVAL_READBACK', 'NOTIFY_PRODUCT'],
+            instruction: 'Verificar desembolsos de Capital de Giro com readback de alçada pendente antes do corte das 17:00, propor liberação para aprovação humana e notificar a Mesa Atacado.',
+            steps: [
+              'Verificar alçadas pendentes às 16:00',
+              'Avaliar exposição pré-corte',
+              'Submeter liberação para aprovação',
+              'Notificar Mesa Atacado',
+            ],
             lastRunAt: 'Hoje · 12:30',
             lastRunSummary: '2 alçadas em observação',
             runsCount: 6,
@@ -277,9 +326,8 @@
             summary: '1 notificação disparada para Mesa CIB (NDF-USD-2026-615 · R$ 1.850.000,00).',
             affectedCount: 1,
             steps: [
-              { title: '1. Parsing', detail: 'Lida 1 obrigação de Derivativos no período (OBL-01JCVY6K2D01DV22).' },
-              { title: '2. Avaliação', detail: 'Condição atendida: ajuste NDF liquidado via TED / STR.' },
-              { title: '3. Notificação', detail: 'Aviso enviado para Mesa CIB & Cliente (CONTRAPARTE-FX-GLOBAL) — R$ 1.850.000,00 efetivado.' },
+              { title: '1. Ouvir liquidação de Derivativos', detail: 'Detectada obrigação OBL-01JCVY6K2D01DV22 (NDF-USD-2026-615) liquidada via TED / STR.' },
+              { title: '2. Notificar Mesa CIB e cliente', detail: 'Aviso enviado com valor de R$ 1.850.000,00 e confirmação financeira.' },
             ],
             notificationPreview: 'CIB Derivativos · Ajuste NDF-USD-2026-615 (OBL-01JCVY6K2D01DV22) liquidado via TED / STR no valor de R$ 1.850.000,00.',
           },
@@ -295,9 +343,8 @@
             summary: 'Nenhum contrato portado elegível nesta verificação.',
             affectedCount: 0,
             steps: [
-              { title: '1. Parsing', detail: 'Verificadas 3 obrigações de Rodas / Veículos.' },
-              { title: '2. Avaliação', detail: '0 obrigações com sinalização de portabilidade em aberto.' },
-              { title: '3. Ação', detail: 'Nenhuma alteração necessária.' },
+              { title: '1. Receber aviso de portabilidade', detail: 'Verificadas 3 obrigações de Rodas / Veículos.' },
+              { title: '2. Identificar contrato em aberto', detail: '0 obrigações com sinalização de portabilidade em aberto.' },
             ],
           },
         ],
@@ -319,7 +366,8 @@
 
     let appStore = loadAgentsStore();
     let hliqState = loadHliqState();
-    let runningState = null; // { agentId, step: 1|2|3 }
+    let runningState = null; // { agentId, stepIndex }
+    let modalDraftSteps = []; // Etapas editáveis livremente no modal
 
     function saveAgentsStore() {
       try {
@@ -372,18 +420,65 @@
       return plan ? plan.segment : 'Varejo';
     }
 
-    /* =========================================================================
-       2. MOTOR DE EXECUÇÃO DE AGENTES (PARSING -> REGRA -> AÇÃO / APROVAÇÃO)
-       ========================================================================= */
-    function evaluateAgentAgainstHliq(agent, state) {
-      const obls = state.obligations || [];
-      let scopedObls = agent.productId === 'ALL'
-        ? obls
-        : obls.filter(o => o.owner.productId === agent.productId);
-      if (agent.directionScope && agent.directionScope !== 'ALL') {
-        scopedObls = scopedObls.filter(o => o.direction === agent.directionScope);
-      }
+    function normalizeStr(s) {
+      return String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    }
 
+    /* =========================================================================
+       2. INTERPRETAÇÃO DA INSTRUÇÃO NATURAL + MOTOR MULTI-FERRAMENTA REAL-TIME
+       ========================================================================= */
+    function inferToolsFromInstruction(text) {
+      const t = normalizeStr(text);
+      const inferred = [];
+      if (/\b(cancel\w*|estorn\w*|anul\w*)\b/.test(t)) inferred.push('CANCEL_OBLIGATIONS');
+      if (/\b(conta reserva|bolsao|sem vinculo|vincular)\b/.test(t)) inferred.push('MATCH_RESERVE');
+      if (/\b(recus\w*|bloqu\w*)\b/.test(t) && /\b(readback|alcada|plano)\b/.test(t)) inferred.push('BLOCK_READBACK');
+      else if (/\b(aprov\w*|liber\w*|confirm\w*)\b/.test(t) && /\b(alcada)\b/.test(t)) inferred.push('APPROVE_APPROVAL_READBACK');
+      else if (/\b(aprov\w*|confirm\w*)\b/.test(t) && /\b(readback|plano)\b/.test(t)) inferred.push('APPROVE_PLAN_READBACK');
+      if (/\b(dispar\w*|liber\w*)\b/.test(t) && /\b(janela)\b/.test(t)) inferred.push('DISPATCH_FROM_WINDOW');
+      if (/\b(reagend\w*|pos-corte|proximo dia util)\b/.test(t)) inferred.push('RESCHEDULE_NEXT_WINDOW');
+      if (/\b(fallback|failover|proximo arranjo|troca de arranjo)\b/.test(t)) inferred.push('TRIGGER_SCHEME_FALLBACK');
+      if (/\b(confirmar retorno|liquidar obrigac|efetivar)\b/.test(t)) inferred.push('CONFIRM_SETTLEMENT');
+      if (/\b(escalon\w*|sla|atraso|excec\w*)\b/.test(t)) inferred.push('ALERT_SLA_DELAY');
+      if (/\b(notif\w*|avis\w*|comunic\w*|resumo|relat\w*)\b/.test(t)) inferred.push('NOTIFY_PRODUCT');
+      return Array.from(new Set(inferred));
+    }
+
+    function suggestStepsFromConfig(productId, triggerDetail, instruction, tools) {
+      const effectiveTools = tools && tools.length ? tools : inferToolsFromInstruction(instruction);
+      const steps = [];
+      const prodLabel = productId === 'ALL' ? 'HLIQ' : labelProduct(productId);
+      if (triggerDetail) {
+        steps.push(triggerDetail.length > 34 ? triggerDetail.slice(0, 34) + '…' : triggerDetail);
+      } else {
+        steps.push(`Monitorar ${prodLabel}`);
+      }
+      if (effectiveTools.length === 0) {
+        steps.push(`Analisar contexto em ${prodLabel}`);
+      } else {
+        effectiveTools.forEach(tid => {
+          const meta = TOOL_BY_ID[tid];
+          if (meta) steps.push(meta.short);
+        });
+      }
+      return steps;
+    }
+
+    function extractDateFilterFromText(text, obligations) {
+      const t = normalizeStr(text);
+      const m = t.match(/\b(\d{1,2})[./-](\d{1,2})(?:[./-](\d{2,4}))?\b/);
+      if (m) {
+        const dd = String(Number(m[1])).padStart(2, '0');
+        const mm = String(Number(m[2])).padStart(2, '0');
+        const suffix = `-${mm}-${dd}`;
+        const hit = (obligations || []).find(o => o.dueDate && o.dueDate.endsWith(suffix));
+        return hit ? hit.dueDate : `2027-${mm}-${dd}`;
+      }
+      if (/\b(proxima\s+sexta|sexta\s+que\s+vem|15\s+de\s+janeiro)\b/.test(t)) return '2027-01-15';
+      return null;
+    }
+
+    function evaluateSingleOperation(opId, agent, state, scopedObls, instructionCtx) {
       const toItem = (o, customDetail) => ({
         obligationId: o.obligationId,
         product: labelProduct(o.owner.productId),
@@ -393,114 +488,87 @@
         amount: o.amount.value,
       });
 
-      const act = agent.actionType === 'RESOLVE_READBACK' ? 'APPROVE_APPROVAL_READBACK' : agent.actionType;
-
-      // 1. Cancelamento de obrigações elegíveis
-      if (act === 'CANCEL_OBLIGATIONS') {
+      if (opId === 'CANCEL_OBLIGATIONS') {
         const openObls = scopedObls.filter(o => o.status !== 'SETTLED' && o.status !== 'CANCELLED');
-        const mentionsPorted = /portad|portabil/i.test(`${agent.name} ${agent.ruleText} ${agent.triggerDetail}`);
+        const mentionsPorted = /portad|portabil/i.test(instructionCtx);
         const matched = mentionsPorted
           ? openObls.filter(o => o.portabilityFlag || /portad/i.test(o.delay?.reason || '') || o.status === 'SCHEDULED_WINDOW')
           : openObls;
         return {
-          scannedCount: scopedObls.length,
-          scanNote: `Lidas ${scopedObls.length} obrigação(ões) de ${productDisplay(agent.productId)}.`,
-          evalNote: matched.length
-            ? `${matched.length} obrigação(ões) elegível(is) ao critério de cancelamento.`
-            : 'Nenhuma obrigação em aberto atendeu ao critério configurado.',
+          opId,
+          mutates: true,
+          note: matched.length ? `${matched.length} obrigação(ões) elegível(is) para cancelamento.` : 'Nenhuma obrigação elegível para cancelamento.',
           items: matched.map(o => toItem(o)),
           payload: { obligationIds: matched.map(o => o.obligationId) },
         };
       }
 
-      // 2. Confirmar Readback do Plano (Matching -> Clearing)
-      if (act === 'APPROVE_PLAN_READBACK') {
+      if (opId === 'APPROVE_PLAN_READBACK') {
         const matched = scopedObls.filter(o => o.readback?.state === 'PENDING' && o.readback?.type === 'PLAN_CONFIRMATION');
         return {
-          scannedCount: scopedObls.length,
-          scanNote: `Verificadas ${scopedObls.length} obrigação(ões) em ${productDisplay(agent.productId)}.`,
-          evalNote: matched.length
-            ? `${matched.length} obrigação(ões) aguardando confirmação de plano no Matching.`
-            : 'Nenhuma obrigação aguardando readback de plano.',
-          items: matched.map(o => toItem(o, 'Readback do Plano pendente')),
+          opId,
+          mutates: true,
+          note: matched.length ? `${matched.length} obrigação(ões) aguardando confirmação de plano.` : 'Nenhum readback de plano pendente.',
+          items: matched.map(o => toItem(o, 'Readback do Plano')),
           payload: { obligationIds: matched.map(o => o.obligationId) },
         };
       }
 
-      // 3. Aprovar Readback de Alçada (Clearing -> Settlement)
-      if (act === 'APPROVE_APPROVAL_READBACK') {
+      if (opId === 'APPROVE_APPROVAL_READBACK') {
         const matched = scopedObls.filter(o => o.readback?.state === 'PENDING' && o.readback?.type === 'APPROVAL');
         return {
-          scannedCount: scopedObls.length,
-          scanNote: `Verificadas ${scopedObls.length} obrigação(ões) em ${productDisplay(agent.productId)}.`,
-          evalNote: matched.length
-            ? `${matched.length} obrigação(ões) aguardando aprovação de alçada no Clearing.`
-            : 'Nenhuma obrigação aguardando readback de alçada.',
-          items: matched.map(o => toItem(o, 'Readback de Alçada pendente')),
+          opId,
+          mutates: true,
+          note: matched.length ? `${matched.length} obrigação(ões) aguardando alçada.` : 'Nenhum readback de alçada pendente.',
+          items: matched.map(o => toItem(o, 'Readback de Alçada')),
           payload: { obligationIds: matched.map(o => o.obligationId) },
         };
       }
 
-      // 4. Recusar Readback e Bloquear Liquidação (NOT_SETTLED)
-      if (act === 'BLOCK_READBACK') {
+      if (opId === 'BLOCK_READBACK') {
         const matched = scopedObls.filter(o => o.readback?.state === 'PENDING');
         return {
-          scannedCount: scopedObls.length,
-          scanNote: `Analisadas ${scopedObls.length} obrigação(ões) em ${productDisplay(agent.productId)}.`,
-          evalNote: matched.length
-            ? `${matched.length} obrigação(ões) com readback pendente elegível(is) a bloqueio preventivo.`
-            : 'Nenhuma obrigação com readback pendente para bloqueio.',
-          items: matched.map(o => toItem(o, o.readback.type === 'PLAN_CONFIRMATION' ? 'Readback do Plano' : 'Readback de Alçada')),
+          opId,
+          mutates: true,
+          note: matched.length ? `${matched.length} obrigação(ões) em readback elegível(is) a bloqueio.` : 'Nenhum readback pendente para bloqueio.',
+          items: matched.map(o => toItem(o, 'Readback pendente')),
           payload: { obligationIds: matched.map(o => o.obligationId) },
         };
       }
 
-      // 5. Liberar da Janela e Disparar Liquidação
-      if (act === 'DISPATCH_FROM_WINDOW') {
+      if (opId === 'DISPATCH_FROM_WINDOW') {
         const matched = scopedObls.filter(o => o.status === 'SCHEDULED_WINDOW' && (!o.readback || o.readback.state === 'NONE'));
         return {
-          scannedCount: scopedObls.length,
-          scanNote: `Verificadas ${scopedObls.length} obrigação(ões) em ${productDisplay(agent.productId)}.`,
-          evalNote: matched.length
-            ? `${matched.length} obrigação(ões) agendada(s) na janela pronta(s) para disparo.`
-            : 'Nenhuma obrigação agendada na janela sem impedimento.',
-          items: matched.map(o => toItem(o, `Agendada na janela · Corte ${o.expireAt.slice(11, 16)}`)),
+          opId,
+          mutates: true,
+          note: matched.length ? `${matched.length} obrigação(ões) pronta(s) para disparo da janela.` : 'Nenhuma obrigação pronta na janela.',
+          items: matched.map(o => toItem(o, `Agendada · Corte ${o.expireAt.slice(11, 16)}`)),
           payload: { obligationIds: matched.map(o => o.obligationId) },
         };
       }
 
-      // 6. Reagendar Pós-Corte para Próxima Janela Útil
-      if (act === 'RESCHEDULE_NEXT_WINDOW') {
-        const matched = scopedObls.filter(o =>
-          o.status !== 'SETTLED' && o.status !== 'CANCELLED' && o.status !== 'SCHEDULED_WINDOW' &&
-          (o.delay?.isDelayed || o.phase === 'Fails')
-        );
+      if (opId === 'RESCHEDULE_NEXT_WINDOW') {
+        const matched = scopedObls.filter(o => o.status !== 'SETTLED' && o.status !== 'CANCELLED' && o.status !== 'SCHEDULED_WINDOW' && (o.delay?.isDelayed || o.phase === 'Fails'));
         return {
-          scannedCount: scopedObls.length,
-          scanNote: `Verificadas ${scopedObls.length} obrigação(ões) em ${productDisplay(agent.productId)}.`,
-          evalNote: matched.length
-            ? `${matched.length} obrigação(ões) elegível(is) para reagendamento na próxima janela útil (18/01/2027).`
-            : 'Nenhuma obrigação pendente/atrasada para reagendamento.',
+          opId,
+          mutates: true,
+          note: matched.length ? `${matched.length} obrigação(ões) para reagendamento (18/01/2027).` : 'Nenhuma obrigação para reagendamento.',
           items: matched.map(o => toItem(o)),
           payload: { obligationIds: matched.map(o => o.obligationId) },
         };
       }
 
-      // 7. Acionar Fallback para Próximo Arranjo do Plano
-      if (act === 'TRIGGER_SCHEME_FALLBACK') {
+      if (opId === 'TRIGGER_SCHEME_FALLBACK') {
         const matched = scopedObls.filter(o => {
           if (o.status === 'SETTLED' || o.status === 'CANCELLED' || o.status === 'BLOCKED_NOT_SETTLED') return false;
           const plan = state.plans.find(p => p.identification.planId === o.planId);
           const maxAtt = plan ? plan.policies.retry.maximumAttempts : 3;
-          const hasAltScheme = plan && plan.routing.allowedScheme.length > 1;
-          return hasAltScheme && o.orders.length < maxAtt && (o.status === 'RETRYING_FALLBACK' || (o.status === 'SETTLEMENT_REQUESTED' && o.delay?.isDelayed));
+          return plan && plan.routing.allowedScheme.length > 1 && o.orders.length < maxAtt && (o.status === 'RETRYING_FALLBACK' || (o.status === 'SETTLEMENT_REQUESTED' && o.delay?.isDelayed));
         });
         return {
-          scannedCount: scopedObls.length,
-          scanNote: `Inspecionadas ${scopedObls.length} obrigação(ões) em execução/falha.`,
-          evalNote: matched.length
-            ? `${matched.length} obrigação(ões) elegível(is) para troca de arranjo conforme prioridade do plano.`
-            : 'Nenhuma obrigação elegível para fallback de arranjo.',
+          opId,
+          mutates: true,
+          note: matched.length ? `${matched.length} obrigação(ões) elegível(is) para fallback de arranjo.` : 'Nenhuma obrigação elegível para fallback.',
           items: matched.map(o => {
             const plan = state.plans.find(p => p.identification.planId === o.planId);
             const allowed = plan ? plan.routing.allowedScheme : ['PIX', 'STR'];
@@ -512,27 +580,20 @@
         };
       }
 
-      // 8. Confirmar Retorno e Liquidar Obrigação
-      if (act === 'CONFIRM_SETTLEMENT') {
+      if (opId === 'CONFIRM_SETTLEMENT') {
         const matched = scopedObls.filter(o => o.status === 'SETTLEMENT_REQUESTED' || o.status === 'RETRYING_FALLBACK');
         return {
-          scannedCount: scopedObls.length,
-          scanNote: `Verificadas ${scopedObls.length} obrigação(ões) em execução.`,
-          evalNote: matched.length
-            ? `${matched.length} obrigação(ões) aguardando confirmação financeira do arranjo.`
-            : 'Nenhuma obrigação em execução aguardando confirmação.',
-          items: matched.map(o => {
-            const last = o.orders[o.orders.length - 1];
-            return toItem(o, last ? `Em execução via ${labelScheme(last.scheme)}` : 'Em execução');
-          }),
+          opId,
+          mutates: true,
+          note: matched.length ? `${matched.length} obrigação(ões) em execução pronta(s) para confirmação.` : 'Nenhuma obrigação aguardando confirmação.',
+          items: matched.map(o => toItem(o)),
           payload: { obligationIds: matched.map(o => o.obligationId) },
         };
       }
 
-      // 9. Identificação inteligente de Conta Reserva (Shortlist)
-      if (act === 'MATCH_RESERVE') {
+      if (opId === 'MATCH_RESERVE') {
         const entries = (state.reserveEntries || []).filter(r => r.status === 'UNIDENTIFIED');
-        const openCashIn = obls.filter(o => o.direction === 'CASHIN' && o.status !== 'SETTLED' && o.status !== 'CANCELLED');
+        const openCashIn = (state.obligations || []).filter(o => o.direction === 'CASHIN' && o.status !== 'SETTLED' && o.status !== 'CANCELLED');
         const pairs = [];
         entries.forEach(entry => {
           const ranked = openCashIn.map(o => {
@@ -545,16 +606,12 @@
             if (plan && plan.routing.allowedScheme.includes(entry.scheme)) { score += 5; signals.push(labelScheme(entry.scheme)); }
             return { obl: o, score: Math.min(99, score), signals };
           }).sort((a, b) => b.score - a.score);
-          if (ranked[0] && ranked[0].score >= 50) {
-            pairs.push({ entry, best: ranked[0] });
-          }
+          if (ranked[0] && ranked[0].score >= 50) pairs.push({ entry, best: ranked[0] });
         });
         return {
-          scannedCount: entries.length,
-          scanNote: `Analisadas ${entries.length} entrada(s) sem vínculo na Conta Reserva.`,
-          evalNote: pairs.length
-            ? `${pairs.length} correspondência(s) de alta aderência identificada(s) na shortlist.`
-            : 'Todas as entradas da Conta Reserva já estão vinculadas.',
+          opId,
+          mutates: true,
+          note: pairs.length ? `${pairs.length} correspondência(s) na Conta Reserva.` : 'Todas as entradas da Conta Reserva já estão vinculadas.',
           items: pairs.map(p => ({
             obligationId: p.best.obl.obligationId,
             product: `${p.entry.entryId} → ${labelProduct(p.best.obl.owner.productId)}`,
@@ -563,277 +620,279 @@
             detail: `${p.best.score}% aderência · ${p.best.signals.slice(0, 2).join(', ')}`,
             amount: p.entry.amount,
           })),
-          payload: {
-            pairs: pairs.map(p => ({ entryId: p.entry.entryId, obligationId: p.best.obl.obligationId })),
-          },
+          payload: { pairs: pairs.map(p => ({ entryId: p.entry.entryId, obligationId: p.best.obl.obligationId })) },
         };
       }
 
-      // 10. Alertar e Escalonar Atrasos / Exceções de SLA
-      if (act === 'ALERT_SLA_DELAY') {
+      if (opId === 'ALERT_SLA_DELAY') {
         const matched = scopedObls.filter(o => o.delay?.isDelayed || o.phase === 'Fails' || o.status === 'BLOCKED_NOT_SETTLED');
-        const total = matched.reduce((s, o) => s + o.amount.value, 0);
-        const preview = matched.slice(0, 4).map(o =>
-          `${labelProduct(o.owner.productId)} (${o.obligationId}): +${o.delay?.minutesLate || 0}m · ${o.delay?.reason || STATUS_META[o.status]?.label}`
-        ).join(' | ');
+        const preview = matched.slice(0, 4).map(o => `${labelProduct(o.owner.productId)} (${o.obligationId}): +${o.delay?.minutesLate || 0}m · ${o.delay?.reason || STATUS_META[o.status]?.label}`).join(' | ');
         return {
-          scannedCount: scopedObls.length,
-          scanNote: `Monitoradas ${scopedObls.length} obrigação(ões) de ${productDisplay(agent.productId)}.`,
-          evalNote: matched.length
-            ? `${matched.length} ocorrência(s) de atraso/exceção identificada(s) (${formatBRL(total)}).`
-            : 'Nenhuma obrigação em atraso ou exceção no momento.',
-          items: matched.map(o => toItem(o, `+${o.delay?.minutesLate || 0}m · ${o.delay?.reason || STATUS_META[o.status]?.label}`)),
+          opId,
+          mutates: false,
+          note: matched.length ? `${matched.length} atraso(s)/exceção(ões) escalonado(s).` : 'Nenhuma obrigação em atraso ou exceção.',
+          items: matched.map(o => toItem(o)),
           notificationPreview: preview,
           payload: { obligationIds: matched.map(o => o.obligationId) },
         };
       }
 
-      // 11. Notificação estruturada de produto / cliente (ex.: CIB Derivativos)
-      const matched = scopedObls.slice(0, 6);
-      const total = matched.reduce((s, o) => s + o.amount.value, 0);
-      const previewLines = matched.map(o => {
+      // NOTIFY_PRODUCT ou leitura analítica livre (sem escrita no HLIQ)
+      const matched = scopedObls.slice(0, 5);
+      const preview = matched.map(o => {
         const scheme = o.orders.length ? labelScheme(o.orders[o.orders.length - 1].scheme) : 'Arranjo do plano';
         return `${labelProduct(o.owner.productId)} · ${o.references.businessReference} (${o.obligationId}) · ${STATUS_META[o.status]?.label || o.status} · ${formatBRL(o.amount.value)} via ${scheme}`;
-      });
+      }).join(' | ');
       return {
-        scannedCount: scopedObls.length,
-        scanNote: `Lidas ${scopedObls.length} obrigação(ões) de ${productDisplay(agent.productId)}.`,
-        evalNote: matched.length
-          ? `${matched.length} movimentação(ões) consolidada(s) para notificação (${formatBRL(total)}).`
-          : 'Nenhuma movimentação encontrada para notificação.',
+        opId: opId || 'READ_ONLY_ANALYSIS',
+        mutates: false,
+        note: matched.length ? `${matched.length} movimentação(ões) consolidada(s) para notificação/análise.` : 'Nenhuma movimentação encontrada neste escopo.',
         items: matched.map(o => toItem(o, `${o.references.businessReference} · ${STATUS_META[o.status]?.label || o.status}`)),
-        notificationPreview: previewLines.join(' | '),
+        notificationPreview: preview,
         payload: { obligationIds: matched.map(o => o.obligationId) },
       };
     }
 
-    function applyActionToHliq(agent, evaluation) {
-      let appliedCount = 0;
-      let actionSummary = '';
-      const act = agent.actionType === 'RESOLVE_READBACK' ? 'APPROVE_APPROVAL_READBACK' : agent.actionType;
+    function evaluateAgentPlan(agent, state) {
+      const instructionCtx = `${agent.name} ${agent.triggerDetail || ''} ${agent.instruction || ''}`;
+      let scopedObls = agent.productId === 'ALL'
+        ? (state.obligations || []).slice()
+        : (state.obligations || []).filter(o => o.owner.productId === agent.productId);
 
-      if (act === 'CANCEL_OBLIGATIONS') {
-        const ids = evaluation.payload.obligationIds || [];
-        commitHliq((s) => {
-          ids.forEach(id => {
-            const obl = s.obligations.find(o => o.obligationId === id);
-            if (!obl || obl.status === 'SETTLED' || obl.status === 'CANCELLED') return;
-            obl.phase = 'Fails';
-            obl.flowStage = 'DESFECHO';
-            obl.status = 'CANCELLED';
-            obl.readback = { state: 'NONE', type: null, requestedEvent: null, requestedAt: null, message: '' };
-            obl.delay = { isDelayed: false, severity: 'none', reason: '', minutesLate: 0, affectedScheme: null };
-            pushHliqEvent(s, obl, 'OBLIGATION_CANCELLED', `[Agente IA] ${agent.name}`);
-            appliedCount += 1;
-          });
-        }, `${agent.name}: ${appliedCount} obrigação(ões) cancelada(s)`);
-        actionSummary = `${appliedCount} obrigação(ões) cancelada(s) automaticamente.`;
-      } else if (act === 'APPROVE_PLAN_READBACK') {
-        const ids = evaluation.payload.obligationIds || [];
-        commitHliq((s) => {
-          ids.forEach(id => {
-            const obl = s.obligations.find(o => o.obligationId === id);
-            if (!obl || obl.readback?.state !== 'PENDING') return;
-            obl.readback = { state: 'NONE', type: null, requestedEvent: null, requestedAt: null, message: `Confirmada via ${agent.name}.` };
-            obl.phase = 'Clearing';
-            obl.flowStage = 'JANELA_AGENDAMENTO';
-            obl.status = 'SCHEDULED_WINDOW';
-            obl.delay = { isDelayed: false, severity: 'none', reason: '', minutesLate: 0, affectedScheme: null };
-            pushHliqEvent(s, obl, 'OBLIGATION_CONFIRMED', `[Agente IA] ${agent.name}`);
-            pushHliqEvent(s, obl, 'OBLIGATION_READY_TO_SETTLE', 'Liberada para preparação no Clearing');
-            appliedCount += 1;
-          });
-        }, `${agent.name}: ${appliedCount} readback(s) de plano confirmado(s)`);
-        actionSummary = `${appliedCount} obrigação(ões) confirmada(s) e movida(s) para Clearing.`;
-      } else if (act === 'APPROVE_APPROVAL_READBACK') {
-        const ids = evaluation.payload.obligationIds || [];
-        commitHliq((s) => {
-          ids.forEach(id => {
-            const obl = s.obligations.find(o => o.obligationId === id);
-            if (!obl || obl.readback?.state !== 'PENDING') return;
-            const plan = s.plans.find(p => p.identification.planId === obl.planId);
-            const scheme = plan ? plan.routing.allowedScheme[0] : 'STR';
-            obl.readback = { state: 'NONE', type: null, requestedEvent: null, requestedAt: null, message: `Alçada liberada via ${agent.name}.` };
-            obl.phase = 'Settlement';
-            obl.flowStage = 'EXECUCAO_PAYMENTS';
-            obl.status = 'SETTLEMENT_REQUESTED';
-            obl.delay = { isDelayed: false, severity: 'none', reason: '', minutesLate: 0, affectedScheme: null };
-            obl.orders.push({
-              attempt: obl.orders.length + 1,
-              scheme,
-              sentAt: nowTimeStr(),
-              status: 'SETTLEMENT_REQUESTED',
-              detail: `[Agente IA] Enviada para liquidação via ${labelScheme(scheme)}`,
-            });
-            pushHliqEvent(s, obl, 'APPROVAL_GRANTED', `[Agente IA] ${agent.name}`);
-            pushHliqEvent(s, obl, 'SETTLE_OBLIGATION', `[Agente IA] Enviada via ${labelScheme(scheme)}`);
-            appliedCount += 1;
-          });
-        }, `${agent.name}: ${appliedCount} alçada(s) aprovada(s)`);
-        actionSummary = `${appliedCount} alçada(s) aprovada(s) e enviada(s) para liquidação.`;
-      } else if (act === 'BLOCK_READBACK') {
-        const ids = evaluation.payload.obligationIds || [];
-        commitHliq((s) => {
-          ids.forEach(id => {
-            const obl = s.obligations.find(o => o.obligationId === id);
-            if (!obl || obl.readback?.state !== 'PENDING') return;
-            obl.readback = {
-              state: 'NOT_SETTLED',
-              type: obl.readback.type,
-              requestedEvent: 'OBLIGATION_NOT_SETTLED',
-              requestedAt: new Date().toISOString(),
-              message: `[Agente IA] Bloqueio preventivo registrado por ${agent.name}.`,
-            };
-            obl.status = 'BLOCKED_NOT_SETTLED';
-            obl.delay = { isDelayed: true, severity: 'danger', reason: `Readback bloqueado via ${agent.name}`, minutesLate: 5, affectedScheme: null };
-            pushHliqEvent(s, obl, 'OBLIGATION_NOT_SETTLED', `[Agente IA] ${agent.name}`);
-            appliedCount += 1;
-          });
-        }, `${agent.name}: ${appliedCount} obrigação(ões) bloqueada(s)`);
-        actionSummary = `${appliedCount} obrigação(ões) bloqueada(s) no readback.`;
-      } else if (act === 'DISPATCH_FROM_WINDOW') {
-        const ids = evaluation.payload.obligationIds || [];
-        commitHliq((s) => {
-          ids.forEach(id => {
-            const obl = s.obligations.find(o => o.obligationId === id);
-            if (!obl || obl.status !== 'SCHEDULED_WINDOW' || (obl.readback && obl.readback.state !== 'NONE')) return;
-            const plan = s.plans.find(p => p.identification.planId === obl.planId);
-            const scheme = plan ? plan.routing.allowedScheme[0] : 'PIX';
-            obl.phase = 'Settlement';
-            obl.flowStage = 'EXECUCAO_PAYMENTS';
-            obl.status = 'SETTLEMENT_REQUESTED';
-            obl.delay = { isDelayed: false, severity: 'none', reason: '', minutesLate: 0, affectedScheme: null };
-            obl.orders.push({
-              attempt: obl.orders.length + 1,
-              scheme,
-              sentAt: nowTimeStr(),
-              status: 'SETTLEMENT_REQUESTED',
-              detail: `[Agente IA] Liberada da janela e enviada via ${labelScheme(scheme)}`,
-            });
-            pushHliqEvent(s, obl, 'OBLIGATION_READY_TO_SETTLE', `[Agente IA] Liberada da janela`);
-            pushHliqEvent(s, obl, 'SETTLE_OBLIGATION', `[Agente IA] Enviada via ${labelScheme(scheme)}`);
-            appliedCount += 1;
-          });
-        }, `${agent.name}: ${appliedCount} obrigação(ões) disparada(s) da janela`);
-        actionSummary = `${appliedCount} obrigação(ões) liberada(s) da janela e enviada(s) para liquidação.`;
-      } else if (act === 'RESCHEDULE_NEXT_WINDOW') {
-        const ids = evaluation.payload.obligationIds || [];
-        commitHliq((s) => {
-          ids.forEach(id => {
-            const obl = s.obligations.find(o => o.obligationId === id);
-            if (!obl || obl.status === 'SETTLED' || obl.status === 'CANCELLED') return;
-            obl.phase = 'Clearing';
-            obl.flowStage = 'JANELA_AGENDAMENTO';
-            obl.status = 'SCHEDULED_WINDOW';
-            obl.dueDate = '2027-01-18';
-            obl.expireAt = `2027-01-18T${obl.expireAt.slice(11, 16)}:00-03:00`;
-            obl.delay = { isDelayed: false, severity: 'none', reason: '', minutesLate: 0, affectedScheme: null };
-            pushHliqEvent(s, obl, 'SETTLEMENT_SCHEDULED', `[Agente IA] Reagendada para próxima janela útil (18/01/2027)`);
-            appliedCount += 1;
-          });
-        }, `${agent.name}: ${appliedCount} obrigação(ões) reagendada(s)`);
-        actionSummary = `${appliedCount} obrigação(ões) reagendada(s) para a janela de 18/01/2027.`;
-      } else if (act === 'TRIGGER_SCHEME_FALLBACK') {
-        const ids = evaluation.payload.obligationIds || [];
-        commitHliq((s) => {
-          ids.forEach(id => {
-            const obl = s.obligations.find(o => o.obligationId === id);
-            if (!obl || obl.status === 'SETTLED' || obl.status === 'CANCELLED') return;
-            const plan = s.plans.find(p => p.identification.planId === obl.planId);
-            const maxAtt = plan ? plan.policies.retry.maximumAttempts : 3;
-            const allowed = plan ? plan.routing.allowedScheme : ['PIX', 'STR'];
-            if (obl.orders.length >= maxAtt) return;
-            const last = obl.orders[obl.orders.length - 1];
-            if (last && last.status === 'SETTLEMENT_REQUESTED') last.status = 'PAYMENT_FAILED';
-            const nextScheme = allowed.find(sc => sc !== last?.scheme) || allowed[0];
-            obl.phase = 'Fails';
-            obl.flowStage = 'FAILOVER_RETRY';
-            obl.status = 'RETRYING_FALLBACK';
-            obl.orders.push({
-              attempt: obl.orders.length + 1,
-              scheme: nextScheme,
-              sentAt: nowTimeStr(),
-              status: 'SETTLEMENT_REQUESTED',
-              detail: `[Agente IA] Fallback acionado para ${labelScheme(nextScheme)}`,
-            });
-            obl.delay = { isDelayed: true, severity: 'warning', reason: `Fallback acionado para ${labelScheme(nextScheme)} (Tentativa ${obl.orders.length}/${maxAtt})`, minutesLate: (obl.delay?.minutesLate || 0) + 5, affectedScheme: last?.scheme || null };
-            pushHliqEvent(s, obl, 'SETTLE_OBLIGATION', `[Agente IA] Reenviada via ${labelScheme(nextScheme)} (fallback)`);
-            appliedCount += 1;
-          });
-        }, `${agent.name}: fallback acionado em ${appliedCount} obrigação(ões)`);
-        actionSummary = `Fallback de arranjo acionado em ${appliedCount} obrigação(ões).`;
-      } else if (act === 'CONFIRM_SETTLEMENT') {
-        const ids = evaluation.payload.obligationIds || [];
-        commitHliq((s) => {
-          ids.forEach(id => {
-            const obl = s.obligations.find(o => o.obligationId === id);
-            if (!obl || (obl.status !== 'SETTLEMENT_REQUESTED' && obl.status !== 'RETRYING_FALLBACK')) return;
-            const last = obl.orders[obl.orders.length - 1];
-            if (last) {
-              last.status = obl.direction === 'CASHIN' ? 'PAYMENT_RECEIVED' : 'PAYMENT_DELIVERED';
-              last.detail = `[Agente IA] Confirmada via ${labelScheme(last.scheme)}`;
-            }
-            obl.phase = 'Settlement';
-            obl.flowStage = 'DESFECHO';
-            obl.status = 'SETTLED';
-            obl.delay = { isDelayed: false, severity: 'none', reason: '', minutesLate: 0, affectedScheme: null };
-            pushHliqEvent(s, obl, obl.direction === 'CASHIN' ? 'PAYMENT_RECEIVED' : 'PAYMENT_DELIVERED', `[Agente IA] Confirmação recebida`);
-            pushHliqEvent(s, obl, 'OBLIGATION_SETTLED', `[Agente IA] ${agent.name}`);
-            appliedCount += 1;
-          });
-        }, `${agent.name}: ${appliedCount} obrigação(ões) liquidada(s)`);
-        actionSummary = `${appliedCount} obrigação(ões) confirmada(s) e liquidada(s).`;
-      } else if (act === 'MATCH_RESERVE') {
-        const pairs = evaluation.payload.pairs || [];
-        commitHliq((s) => {
-          pairs.forEach(({ entryId, obligationId }) => {
-            const entry = s.reserveEntries.find(e => e.entryId === entryId);
-            const obl = s.obligations.find(o => o.obligationId === obligationId);
-            if (!entry || !obl || entry.status === 'MATCHED') return;
-            entry.status = 'MATCHED';
-            entry.matchedObligationId = obl.obligationId;
-            obl.phase = 'Settlement';
-            obl.flowStage = 'DESFECHO';
-            obl.status = 'SETTLED';
-            obl.delay = { isDelayed: false, severity: 'none', reason: '', minutesLate: 0, affectedScheme: null };
-            obl.orders.push({
-              attempt: obl.orders.length + 1,
-              scheme: entry.scheme,
-              sentAt: nowTimeStr(),
-              status: 'PAYMENT_RECEIVED',
-              detail: `[Agente IA] Recebimento identificado da Conta Reserva (${entry.entryId})`,
-            });
-            pushHliqEvent(s, obl, 'PAYMENT_MATCHED', `[Agente IA] Entrada ${entry.entryId} vinculada à obrigação ${obl.obligationId}`);
-            pushHliqEvent(s, obl, 'OBLIGATION_SETTLED', `[Agente IA] ${agent.name}`);
-            appliedCount += 1;
-          });
-        }, `${agent.name}: ${appliedCount} entrada(s) da Conta Reserva vinculada(s)`);
-        actionSummary = `${appliedCount} vínculo(s) da Conta Reserva confirmado(s) e liquidado(s).`;
-      } else if (act === 'ALERT_SLA_DELAY') {
-        const ids = evaluation.payload.obligationIds || [];
-        commitHliq((s) => {
-          ids.forEach(id => {
-            const obl = s.obligations.find(o => o.obligationId === id);
-            if (!obl) return;
-            pushHliqEvent(s, obl, 'SETTLEMENT_REQUESTED', `[Agente IA] Alerta de SLA / escalonamento — ${agent.name}`);
-            appliedCount += 1;
-          });
-        }, `${agent.name}: ${appliedCount} alerta(s) de SLA escalonado(s)`);
-        actionSummary = `${appliedCount} alerta(s) de atraso/exceção escalonado(s) para operações.`;
-      } else {
-        const ids = evaluation.payload.obligationIds || [];
-        commitHliq((s) => {
-          ids.forEach(id => {
-            const obl = s.obligations.find(o => o.obligationId === id);
-            if (!obl) return;
-            pushHliqEvent(s, obl, 'OBLIGATION_CONFIRMED', `[Agente IA] Notificação disparada — ${agent.name}`);
-            appliedCount += 1;
-          });
-        }, `${agent.name}: ${appliedCount} notificação(ões) disparada(s)`);
-        actionSummary = `${appliedCount} notificação(ões) estruturada(s) disparada(s).`;
+      if (agent.directionScope && agent.directionScope !== 'ALL') {
+        scopedObls = scopedObls.filter(o => o.direction === agent.directionScope);
       }
 
-      return { appliedCount, actionSummary };
+      // Filtra por data mencionada na instrução (ex.: 15.01 / próxima sexta)
+      const dateHint = extractDateFilterFromText(instructionCtx, scopedObls);
+      if (dateHint) {
+        const byDate = scopedObls.filter(o => o.dueDate === dateHint);
+        if (byDate.length) scopedObls = byDate;
+      }
+
+      // Filtra por IDs específicos se citados na instrução
+      const explicitIds = (instructionCtx.toUpperCase().match(/OBL-[A-Z0-9-]+/g) || []);
+      if (explicitIds.length) {
+        scopedObls = scopedObls.filter(o => explicitIds.includes(o.obligationId.toUpperCase()));
+      }
+
+      // Decide as operações: ferramentas habilitadas (se houver) ou inferidas da instrução natural
+      const enabledTools = Array.isArray(agent.tools) ? agent.tools : [];
+      let ops = enabledTools.length > 0 ? enabledTools.slice() : inferToolsFromInstruction(instructionCtx);
+      if (ops.length === 0) ops = ['READ_ONLY_ANALYSIS'];
+
+      // Executa avaliação de todas as operações do plano (mutações primeiro, notificações depois)
+      const mutOps = ops.filter(id => TOOL_BY_ID[id]?.mutates);
+      const obsOps = ops.filter(id => !TOOL_BY_ID[id]?.mutates);
+      const orderedOps = [...mutOps, ...obsOps];
+
+      const opResults = orderedOps.map(opId => evaluateSingleOperation(opId, agent, state, scopedObls, instructionCtx));
+      const primaryMutResults = opResults.filter(r => r.mutates && r.items.length > 0);
+      const notifyResults = opResults.filter(r => !r.mutates && r.items.length > 0);
+
+      // Se há mutação com 0 itens elegíveis e também notificação secundária (ex.: Rodas portados), evita notificar à toa quando não houve nada a cancelar
+      const effectiveResults = mutOps.length > 0 && primaryMutResults.length === 0
+        ? []
+        : opResults.filter(r => r.items.length > 0);
+
+      // Agrega itens únicos para revisão/resumo
+      const itemMap = new Map();
+      effectiveResults.forEach(r => {
+        r.items.forEach(it => {
+          const key = `${it.obligationId}-${it.product}`;
+          if (!itemMap.has(key)) itemMap.set(key, it);
+        });
+      });
+      const mergedItems = Array.from(itemMap.values());
+      const notificationPreview = effectiveResults.map(r => r.notificationPreview).filter(Boolean).join(' || ') || null;
+
+      return {
+        scannedCount: scopedObls.length,
+        hasMutations: primaryMutResults.length > 0,
+        opResults: effectiveResults,
+        allOpNotes: opResults.map(r => r.note),
+        items: mergedItems,
+        notificationPreview,
+      };
+    }
+
+    function executeOperationsOnHliq(agent, opResults) {
+      const summaries = [];
+      let totalApplied = 0;
+
+      commitHliq((s) => {
+        opResults.forEach(res => {
+          let count = 0;
+          const opId = res.opId;
+
+          if (opId === 'CANCEL_OBLIGATIONS') {
+            (res.payload.obligationIds || []).forEach(id => {
+              const obl = s.obligations.find(o => o.obligationId === id);
+              if (!obl || obl.status === 'SETTLED' || obl.status === 'CANCELLED') return;
+              obl.phase = 'Fails';
+              obl.flowStage = 'DESFECHO';
+              obl.status = 'CANCELLED';
+              obl.readback = { state: 'NONE', type: null, requestedEvent: null, requestedAt: null, message: '' };
+              obl.delay = { isDelayed: false, severity: 'none', reason: '', minutesLate: 0, affectedScheme: null };
+              pushHliqEvent(s, obl, 'OBLIGATION_CANCELLED', `[Agente IA] ${agent.name}`);
+              count += 1;
+            });
+            if (count) summaries.push(`${count} obrigação(ões) cancelada(s)`);
+          } else if (opId === 'APPROVE_PLAN_READBACK') {
+            (res.payload.obligationIds || []).forEach(id => {
+              const obl = s.obligations.find(o => o.obligationId === id);
+              if (!obl || obl.readback?.state !== 'PENDING') return;
+              obl.readback = { state: 'NONE', type: null, requestedEvent: null, requestedAt: null, message: `Confirmada via ${agent.name}.` };
+              obl.phase = 'Clearing';
+              obl.flowStage = 'JANELA_AGENDAMENTO';
+              obl.status = 'SCHEDULED_WINDOW';
+              obl.delay = { isDelayed: false, severity: 'none', reason: '', minutesLate: 0, affectedScheme: null };
+              pushHliqEvent(s, obl, 'OBLIGATION_CONFIRMED', `[Agente IA] ${agent.name}`);
+              count += 1;
+            });
+            if (count) summaries.push(`${count} readback(s) de plano confirmado(s)`);
+          } else if (opId === 'APPROVE_APPROVAL_READBACK') {
+            (res.payload.obligationIds || []).forEach(id => {
+              const obl = s.obligations.find(o => o.obligationId === id);
+              if (!obl || obl.readback?.state !== 'PENDING') return;
+              const plan = s.plans.find(p => p.identification.planId === obl.planId);
+              const scheme = plan ? plan.routing.allowedScheme[0] : 'STR';
+              obl.readback = { state: 'NONE', type: null, requestedEvent: null, requestedAt: null, message: `Alçada liberada via ${agent.name}.` };
+              obl.phase = 'Settlement';
+              obl.flowStage = 'EXECUCAO_PAYMENTS';
+              obl.status = 'SETTLEMENT_REQUESTED';
+              obl.delay = { isDelayed: false, severity: 'none', reason: '', minutesLate: 0, affectedScheme: null };
+              obl.orders.push({
+                attempt: obl.orders.length + 1,
+                scheme,
+                sentAt: nowTimeStr(),
+                status: 'SETTLEMENT_REQUESTED',
+                detail: `[Agente IA] Enviada para liquidação via ${labelScheme(scheme)}`,
+              });
+              pushHliqEvent(s, obl, 'APPROVAL_GRANTED', `[Agente IA] ${agent.name}`);
+              pushHliqEvent(s, obl, 'SETTLE_OBLIGATION', `[Agente IA] Enviada via ${labelScheme(scheme)}`);
+              count += 1;
+            });
+            if (count) summaries.push(`${count} alçada(s) aprovada(s)`);
+          } else if (opId === 'BLOCK_READBACK') {
+            (res.payload.obligationIds || []).forEach(id => {
+              const obl = s.obligations.find(o => o.obligationId === id);
+              if (!obl || obl.readback?.state !== 'PENDING') return;
+              obl.readback = { state: 'NOT_SETTLED', type: obl.readback.type, requestedEvent: 'OBLIGATION_NOT_SETTLED', requestedAt: new Date().toISOString(), message: `[Agente IA] Bloqueio registrado por ${agent.name}.` };
+              obl.status = 'BLOCKED_NOT_SETTLED';
+              obl.delay = { isDelayed: true, severity: 'danger', reason: `Bloqueada via ${agent.name}`, minutesLate: 5, affectedScheme: null };
+              pushHliqEvent(s, obl, 'OBLIGATION_NOT_SETTLED', `[Agente IA] ${agent.name}`);
+              count += 1;
+            });
+            if (count) summaries.push(`${count} obrigação(ões) bloqueada(s)`);
+          } else if (opId === 'DISPATCH_FROM_WINDOW') {
+            (res.payload.obligationIds || []).forEach(id => {
+              const obl = s.obligations.find(o => o.obligationId === id);
+              if (!obl || obl.status !== 'SCHEDULED_WINDOW' || (obl.readback && obl.readback.state !== 'NONE')) return;
+              const plan = s.plans.find(p => p.identification.planId === obl.planId);
+              const scheme = plan ? plan.routing.allowedScheme[0] : 'PIX';
+              obl.phase = 'Settlement';
+              obl.flowStage = 'EXECUCAO_PAYMENTS';
+              obl.status = 'SETTLEMENT_REQUESTED';
+              obl.delay = { isDelayed: false, severity: 'none', reason: '', minutesLate: 0, affectedScheme: null };
+              obl.orders.push({ attempt: obl.orders.length + 1, scheme, sentAt: nowTimeStr(), status: 'SETTLEMENT_REQUESTED', detail: `[Agente IA] Disparada da janela via ${labelScheme(scheme)}` });
+              pushHliqEvent(s, obl, 'OBLIGATION_READY_TO_SETTLE', `[Agente IA] Liberada da janela`);
+              pushHliqEvent(s, obl, 'SETTLE_OBLIGATION', `[Agente IA] Enviada via ${labelScheme(scheme)}`);
+              count += 1;
+            });
+            if (count) summaries.push(`${count} obrigação(ões) disparada(s) da janela`);
+          } else if (opId === 'RESCHEDULE_NEXT_WINDOW') {
+            (res.payload.obligationIds || []).forEach(id => {
+              const obl = s.obligations.find(o => o.obligationId === id);
+              if (!obl || obl.status === 'SETTLED' || obl.status === 'CANCELLED') return;
+              obl.phase = 'Clearing';
+              obl.flowStage = 'JANELA_AGENDAMENTO';
+              obl.status = 'SCHEDULED_WINDOW';
+              obl.dueDate = '2027-01-18';
+              obl.expireAt = `2027-01-18T${obl.expireAt.slice(11, 16)}:00-03:00`;
+              obl.delay = { isDelayed: false, severity: 'none', reason: '', minutesLate: 0, affectedScheme: null };
+              pushHliqEvent(s, obl, 'SETTLEMENT_SCHEDULED', `[Agente IA] Reagendada para 18/01/2027`);
+              count += 1;
+            });
+            if (count) summaries.push(`${count} obrigação(ões) reagendada(s)`);
+          } else if (opId === 'TRIGGER_SCHEME_FALLBACK') {
+            (res.payload.obligationIds || []).forEach(id => {
+              const obl = s.obligations.find(o => o.obligationId === id);
+              if (!obl || obl.status === 'SETTLED' || obl.status === 'CANCELLED') return;
+              const plan = s.plans.find(p => p.identification.planId === obl.planId);
+              const maxAtt = plan ? plan.policies.retry.maximumAttempts : 3;
+              const allowed = plan ? plan.routing.allowedScheme : ['PIX', 'STR'];
+              if (obl.orders.length >= maxAtt) return;
+              const last = obl.orders[obl.orders.length - 1];
+              if (last && last.status === 'SETTLEMENT_REQUESTED') last.status = 'PAYMENT_FAILED';
+              const nextScheme = allowed.find(sc => sc !== last?.scheme) || allowed[0];
+              obl.phase = 'Fails';
+              obl.flowStage = 'FAILOVER_RETRY';
+              obl.status = 'RETRYING_FALLBACK';
+              obl.orders.push({ attempt: obl.orders.length + 1, scheme: nextScheme, sentAt: nowTimeStr(), status: 'SETTLEMENT_REQUESTED', detail: `[Agente IA] Fallback para ${labelScheme(nextScheme)}` });
+              obl.delay = { isDelayed: true, severity: 'warning', reason: `Fallback acionado para ${labelScheme(nextScheme)}`, minutesLate: (obl.delay?.minutesLate || 0) + 5, affectedScheme: last?.scheme || null };
+              pushHliqEvent(s, obl, 'SETTLE_OBLIGATION', `[Agente IA] Reenviada via ${labelScheme(nextScheme)} (fallback)`);
+              count += 1;
+            });
+            if (count) summaries.push(`fallback acionado em ${count} obrigação(ões)`);
+          } else if (opId === 'CONFIRM_SETTLEMENT') {
+            (res.payload.obligationIds || []).forEach(id => {
+              const obl = s.obligations.find(o => o.obligationId === id);
+              if (!obl || (obl.status !== 'SETTLEMENT_REQUESTED' && obl.status !== 'RETRYING_FALLBACK')) return;
+              const last = obl.orders[obl.orders.length - 1];
+              if (last) last.status = obl.direction === 'CASHIN' ? 'PAYMENT_RECEIVED' : 'PAYMENT_DELIVERED';
+              obl.phase = 'Settlement';
+              obl.flowStage = 'DESFECHO';
+              obl.status = 'SETTLED';
+              obl.delay = { isDelayed: false, severity: 'none', reason: '', minutesLate: 0, affectedScheme: null };
+              pushHliqEvent(s, obl, 'OBLIGATION_SETTLED', `[Agente IA] ${agent.name}`);
+              count += 1;
+            });
+            if (count) summaries.push(`${count} obrigação(ões) liquidada(s)`);
+          } else if (opId === 'MATCH_RESERVE') {
+            (res.payload.pairs || []).forEach(({ entryId, obligationId }) => {
+              const entry = s.reserveEntries.find(e => e.entryId === entryId);
+              const obl = s.obligations.find(o => o.obligationId === obligationId);
+              if (!entry || !obl || entry.status === 'MATCHED') return;
+              entry.status = 'MATCHED';
+              entry.matchedObligationId = obl.obligationId;
+              obl.phase = 'Settlement';
+              obl.flowStage = 'DESFECHO';
+              obl.status = 'SETTLED';
+              obl.delay = { isDelayed: false, severity: 'none', reason: '', minutesLate: 0, affectedScheme: null };
+              obl.orders.push({ attempt: obl.orders.length + 1, scheme: entry.scheme, sentAt: nowTimeStr(), status: 'PAYMENT_RECEIVED', detail: `[Agente IA] Conta Reserva (${entry.entryId})` });
+              pushHliqEvent(s, obl, 'PAYMENT_MATCHED', `[Agente IA] Entrada ${entry.entryId} vinculada`);
+              pushHliqEvent(s, obl, 'OBLIGATION_SETTLED', `[Agente IA] ${agent.name}`);
+              count += 1;
+            });
+            if (count) summaries.push(`${count} vínculo(s) da Conta Reserva liquidado(s)`);
+          } else if (opId === 'ALERT_SLA_DELAY') {
+            count = (res.payload.obligationIds || []).length;
+            if (count) {
+              const firstObl = s.obligations.find(o => o.obligationId === res.payload.obligationIds[0]);
+              if (firstObl) pushHliqEvent(s, firstObl, 'SETTLEMENT_REQUESTED', `[Agente IA] Alerta de SLA escalonado (${count} ocorrência(s))`);
+              summaries.push(`${count} alerta(s) de SLA escalonado(s)`);
+            }
+          } else if (opId === 'NOTIFY_PRODUCT') {
+            count = (res.payload.obligationIds || []).length;
+            if (count) {
+              const firstObl = s.obligations.find(o => o.obligationId === res.payload.obligationIds[0]);
+              if (firstObl) pushHliqEvent(s, firstObl, 'OBLIGATION_CONFIRMED', `[Agente IA] Notificação disparada — ${agent.name}`);
+              summaries.push(`${count} notificação(ões) disparada(s)`);
+            }
+          } else {
+            count = (res.payload.obligationIds || []).length;
+            if (count) summaries.push(`análise concluída (${count} registro(s) consolidado(s))`);
+          }
+
+          totalApplied += count;
+        });
+      }, `${agent.name}: ${summaries.join(' · ') || 'execução concluída'}`);
+
+      return {
+        appliedCount: totalApplied,
+        actionSummary: summaries.length ? summaries.join(' · ') + '.' : 'Execução concluída.',
+      };
     }
 
     async function runAgent(agentId) {
@@ -842,27 +901,31 @@
       if (!agent || !agent.active) return;
 
       hliqState = loadHliqState();
+      const flowSteps = (agent.steps && agent.steps.length) ? agent.steps : ['Executar instrução'];
 
-      // Animação limpa passo a passo (Parsing -> Regra -> Ação)
-      runningState = { agentId, step: 1 };
-      render();
-      await new Promise(r => setTimeout(r, 340));
+      // Anima dinamicamente cada uma das N etapas configuradas no agente
+      for (let i = 0; i < flowSteps.length; i++) {
+        runningState = { agentId, stepIndex: i };
+        render();
+        await new Promise(r => setTimeout(r, Math.max(220, Math.min(360, Math.round(1050 / flowSteps.length)))));
+      }
 
-      const evaluation = evaluateAgentAgainstHliq(agent, hliqState);
-      runningState = { agentId, step: 2 };
-      render();
-      await new Promise(r => setTimeout(r, 380));
-
-      runningState = { agentId, step: 3 };
-      render();
-      await new Promise(r => setTimeout(r, 340));
-
+      const plan = evaluateAgentPlan(agent, hliqState);
       const ts = nowTimeStr();
       const shortTs = ts.slice(0, 5);
       const runId = 'run-' + Math.random().toString(36).slice(2, 9);
       let runRecord;
 
-      if (evaluation.items.length === 0) {
+      const buildTraceSteps = (finalOutcomeText) => flowSteps.map((lbl, idx) => {
+        let detail = '';
+        if (idx === 0) detail = `Contexto avaliado em ${productDisplay(agent.productId)} (${plan.scannedCount} obrigação(ões) no escopo).`;
+        else if (idx === flowSteps.length - 1) detail = finalOutcomeText;
+        else detail = plan.allOpNotes[idx - 1] || plan.allOpNotes[0] || `Etapa validada conforme instrução do agente.`;
+        return { title: `${idx + 1}. ${lbl}`, detail };
+      });
+
+      if (plan.items.length === 0) {
+        const msg = plan.allOpNotes.join(' · ') || 'Nenhum item elegível no momento.';
         runRecord = {
           id: runId,
           agentId: agent.id,
@@ -872,18 +935,14 @@
           ts,
           date: '14/01/2027',
           status: 'NO_ACTION',
-          summary: evaluation.evalNote,
+          summary: msg,
           affectedCount: 0,
-          steps: [
-            { title: '1. Parsing', detail: evaluation.scanNote },
-            { title: '2. Avaliação', detail: evaluation.evalNote },
-            { title: '3. Ação', detail: 'Nenhuma ação executada.' },
-          ],
+          steps: buildTraceSteps('Nenhuma alteração necessária.'),
         };
         agent.lastRunSummary = 'Sem itens elegíveis';
         showToast(`${agent.name}: nenhum item elegível no momento.`, 'info');
-      } else if (agent.governance === 'APPROVAL') {
-        const totalAmount = evaluation.items.reduce((s, it) => s + it.amount, 0);
+      } else if (agent.governance === 'APPROVAL' && plan.hasMutations) {
+        const totalAmount = plan.items.reduce((s, it) => s + it.amount, 0);
         const approvalId = 'apr-' + Math.random().toString(36).slice(2, 9);
         appStore.approvals.unshift({
           id: approvalId,
@@ -891,15 +950,15 @@
           agentName: agent.name,
           productId: agent.productId,
           productLabel: productDisplay(agent.productId),
-          actionType: agent.actionType,
           createdAt: shortTs,
           status: 'PENDING',
-          rationale: evaluation.evalNote,
+          rationale: plan.allOpNotes.join(' · '),
           totalAmount,
-          items: evaluation.items,
-          payload: evaluation.payload,
-          notificationPreview: evaluation.notificationPreview || null,
+          items: plan.items,
+          opResults: plan.opResults,
+          notificationPreview: plan.notificationPreview,
         });
+        const summary = `${plan.items.length} item(ns) enviado(s) para aprovação humana (${formatBRL(totalAmount)}).`;
         runRecord = {
           id: runId,
           agentId: agent.id,
@@ -909,19 +968,15 @@
           ts,
           date: '14/01/2027',
           status: 'AWAITING_APPROVAL',
-          summary: `${evaluation.items.length} item(ns) enviado(s) para aprovação humana (${formatBRL(totalAmount)}).`,
-          affectedCount: evaluation.items.length,
-          steps: [
-            { title: '1. Parsing', detail: evaluation.scanNote },
-            { title: '2. Avaliação', detail: evaluation.evalNote },
-            { title: '3. Aprovação', detail: `Proposta ${approvalId} encaminhada para a fila de Aprovações.` },
-          ],
-          notificationPreview: evaluation.notificationPreview || null,
+          summary,
+          affectedCount: plan.items.length,
+          steps: buildTraceSteps(`Proposta ${approvalId} encaminhada para a fila de Aprovações.`),
+          notificationPreview: plan.notificationPreview,
         };
-        agent.lastRunSummary = `${evaluation.items.length} item(ns) em aprovação`;
-        showToast(`Proposta enviada para a aba Aprovações (${evaluation.items.length} item(ns)).`, 'warning');
+        agent.lastRunSummary = `${plan.items.length} item(ns) em aprovação`;
+        showToast(`Proposta enviada para a aba Aprovações (${plan.items.length} item(ns)).`, 'warning');
       } else {
-        const res = applyActionToHliq(agent, evaluation);
+        const res = executeOperationsOnHliq(agent, plan.opResults);
         runRecord = {
           id: runId,
           agentId: agent.id,
@@ -933,12 +988,8 @@
           status: 'COMPLETED',
           summary: res.actionSummary,
           affectedCount: res.appliedCount,
-          steps: [
-            { title: '1. Parsing', detail: evaluation.scanNote },
-            { title: '2. Avaliação', detail: evaluation.evalNote },
-            { title: '3. Execução', detail: res.actionSummary },
-          ],
-          notificationPreview: evaluation.notificationPreview || null,
+          steps: buildTraceSteps(res.actionSummary),
+          notificationPreview: plan.notificationPreview,
         };
         agent.lastRunSummary = res.actionSummary;
         showToast(`${agent.name}: ${res.actionSummary}`, 'success');
@@ -947,7 +998,7 @@
       agent.lastRunAt = `Agora · ${shortTs}`;
       agent.runsCount = (agent.runsCount || 0) + 1;
       appStore.runs.unshift(runRecord);
-      if (appStore.runs.length > 40) appStore.runs.length = 40;
+      if (appStore.runs.length > 50) appStore.runs.length = 50;
       appStore.expandedRunId = runRecord.id;
       runningState = null;
       saveAgentsStore();
@@ -957,17 +1008,13 @@
     function approveProposal(approvalId) {
       const apr = appStore.approvals.find(a => a.id === approvalId);
       if (!apr || apr.status !== 'PENDING') return;
-      const agent = appStore.agents.find(a => a.id === apr.agentId) || {
-        name: apr.agentName,
-        actionType: apr.actionType,
-        productId: apr.productId,
-      };
-      const res = applyActionToHliq(agent, { payload: apr.payload, items: apr.items });
+      const agent = appStore.agents.find(a => a.id === apr.agentId) || { name: apr.agentName, productId: apr.productId };
+      const res = executeOperationsOnHliq(agent, apr.opResults || []);
       apr.status = 'APPROVED';
       apr.resolvedAt = nowTimeStr().slice(0, 5);
       apr.resultSummary = res.actionSummary;
 
-      const runRecord = {
+      appStore.runs.unshift({
         id: 'run-' + Math.random().toString(36).slice(2, 9),
         agentId: apr.agentId,
         agentName: apr.agentName,
@@ -979,11 +1026,12 @@
         summary: `Aprovado pelo operador: ${res.actionSummary}`,
         affectedCount: res.appliedCount,
         steps: [
-          { title: '1. Revisão', detail: `Proposta ${apr.id} aprovada pelo operador.` },
-          { title: '2. Execução', detail: res.actionSummary },
+          { title: '1. Revisão humana', detail: `Proposta ${apr.id} aprovada pelo operador.` },
+          { title: '2. Execução no HLIQ', detail: res.actionSummary },
         ],
-      };
-      appStore.runs.unshift(runRecord);
+        notificationPreview: apr.notificationPreview || null,
+      });
+
       const ag = appStore.agents.find(a => a.id === apr.agentId);
       if (ag) {
         ag.lastRunAt = `Agora · ${apr.resolvedAt}`;
@@ -1013,10 +1061,59 @@
     }
 
     /* =========================================================================
-       3. MODAL DE CRIAÇÃO E CONFIGURAÇÃO DE AGENTES
+       3. MODAL DE CRIAÇÃO / CONFIGURAÇÃO (INSTRUÇÃO NATURAL + TOOLS + N ETAPAS)
        ========================================================================= */
     function closeModal() {
       document.getElementById('modal-root').innerHTML = '';
+    }
+
+    function renderModalStepsEditor() {
+      const host = document.getElementById('modal-steps-list');
+      if (!host) return;
+      host.innerHTML = modalDraftSteps.map((st, idx) => `
+        <div class="flex items-center gap-2">
+          <span class="w-5 text-center font-mono text-[11px] font-semibold text-slate-400 shrink-0">${idx + 1}.</span>
+          <input type="text" value="${escapeHtml(st)}" oninput="modalDraftSteps[${idx}] = this.value" placeholder="Descreva esta etapa..." class="flex-1 px-3 py-1.5 rounded-lg border border-bv-border bg-white text-xs text-bv-navy focus:outline-none focus:border-bv-blue" />
+          <div class="inline-flex items-center gap-0.5 shrink-0">
+            <button type="button" onclick="moveModalStep(${idx}, -1)" ${idx === 0 ? 'disabled' : ''} title="Mover para cima" class="w-6 h-6 rounded border border-bv-border bg-white hover:bg-bv-ice disabled:opacity-30 text-[11px] cursor-pointer">↑</button>
+            <button type="button" onclick="moveModalStep(${idx}, 1)" ${idx === modalDraftSteps.length - 1 ? 'disabled' : ''} title="Mover para baixo" class="w-6 h-6 rounded border border-bv-border bg-white hover:bg-bv-ice disabled:opacity-30 text-[11px] cursor-pointer">↓</button>
+            <button type="button" onclick="removeModalStep(${idx})" ${modalDraftSteps.length <= 1 ? 'disabled' : ''} title="Remover etapa" class="w-6 h-6 rounded border border-bv-border bg-white hover:bg-semRed-bg hover:text-semRed-text disabled:opacity-30 text-[11px] cursor-pointer">✕</button>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function addModalStep() {
+      modalDraftSteps.push('');
+      renderModalStepsEditor();
+    }
+
+    function removeModalStep(idx) {
+      if (modalDraftSteps.length <= 1) return;
+      modalDraftSteps.splice(idx, 1);
+      renderModalStepsEditor();
+    }
+
+    function moveModalStep(idx, delta) {
+      const target = idx + delta;
+      if (target < 0 || target >= modalDraftSteps.length) return;
+      const tmp = modalDraftSteps[idx];
+      modalDraftSteps[idx] = modalDraftSteps[target];
+      modalDraftSteps[target] = tmp;
+      renderModalStepsEditor();
+    }
+
+    function getCheckedModalTools() {
+      return Array.from(document.querySelectorAll('input[name="tools"]:checked')).map(el => el.value);
+    }
+
+    function autoSuggestModalSteps() {
+      const productId = document.getElementById('agt-product')?.value || 'ALL';
+      const triggerDetail = document.getElementById('agt-trigger-detail')?.value?.trim() || '';
+      const instruction = document.getElementById('agt-instruction')?.value?.trim() || '';
+      const tools = getCheckedModalTools();
+      modalDraftSteps = suggestStepsFromConfig(productId, triggerDetail, instruction, tools);
+      renderModalStepsEditor();
     }
 
     function applyTemplateToForm(tplId) {
@@ -1028,24 +1125,13 @@
       set('agt-direction', tpl.directionScope || 'ALL');
       set('agt-trigger-type', tpl.triggerType);
       set('agt-trigger-detail', tpl.triggerDetail);
-      set('agt-action-type', tpl.actionType);
       set('agt-governance', tpl.governance);
-      set('agt-rule', tpl.ruleText);
-      updatePipelinePreview();
-    }
-
-    function updatePipelinePreview() {
-      const prod = document.getElementById('agt-product')?.value || 'ALL';
-      const trig = document.getElementById('agt-trigger-detail')?.value?.trim() || 'Regra do produto';
-      const act = document.getElementById('agt-action-type')?.value || 'NOTIFY_PRODUCT';
-      const gov = document.getElementById('agt-governance')?.value || 'AUTO';
-
-      const s1 = document.getElementById('prev-step-1');
-      const s2 = document.getElementById('prev-step-2');
-      const s3 = document.getElementById('prev-step-3');
-      if (s1) s1.textContent = `Parsing ${prod === 'ALL' ? 'Geral' : labelProduct(prod)}`;
-      if (s2) s2.textContent = trig.length > 22 ? trig.slice(0, 22) + '…' : trig;
-      if (s3) s3.textContent = gov === 'APPROVAL' ? 'Fila de aprovação' : (ACTION_TYPES[act]?.short || 'Executar');
+      set('agt-instruction', tpl.instruction);
+      document.querySelectorAll('input[name="tools"]').forEach(el => {
+        el.checked = (tpl.tools || []).includes(el.value);
+      });
+      modalDraftSteps = (tpl.steps || []).slice();
+      renderModalStepsEditor();
     }
 
     function openAgentModal(agentId = null) {
@@ -1053,26 +1139,23 @@
       const ag = existing || {
         id: null,
         name: '',
-        productId: 'VEICULOS',
+        productId: 'ALL',
         directionScope: 'ALL',
         triggerType: 'EVENT',
-        triggerDetail: 'Contrato portado',
-        actionType: 'CANCEL_OBLIGATIONS',
+        triggerDetail: '',
         governance: 'AUTO',
-        ruleText: '',
+        tools: [],
+        instruction: '',
+        steps: ['Interpretar instrução e contexto', 'Executar fluxo definido'],
         active: true,
       };
-      const currentActionType = ag.actionType === 'RESOLVE_READBACK' ? 'APPROVE_APPROVAL_READBACK' : ag.actionType;
+
+      modalDraftSteps = (ag.steps && ag.steps.length ? ag.steps : ['Executar instrução']).slice();
+      const checkedTools = new Set(ag.tools || []);
 
       const productOptions = Object.keys(FRIENDLY_LABELS.product)
         .map(pid => `<option value="${pid}" ${ag.productId === pid ? 'selected' : ''}>${escapeHtml(labelProduct(pid))}</option>`)
         .join('');
-
-      const actionOptgroups = ACTION_GROUPS.map(grp => `
-        <optgroup label="${escapeHtml(grp.label)}">
-          ${grp.items.map(it => `<option value="${it.id}" ${currentActionType === it.id ? 'selected' : ''}>${escapeHtml(it.label)}</option>`).join('')}
-        </optgroup>
-      `).join('');
 
       document.getElementById('modal-root').innerHTML = `
         <div class="fixed inset-0 z-50 flex items-center justify-center p-4">
@@ -1081,7 +1164,7 @@
             <div class="px-6 py-4 border-b border-bv-border flex items-center justify-between gap-3">
               <div>
                 <h2 class="font-display font-bold text-base text-bv-navy">${existing ? 'Configurar Agente' : 'Novo Agente'}</h2>
-                <p class="text-xs text-slate-500 mt-0.5">Defina o escopo do produto, gatilho, regra operacional e governança.</p>
+                <p class="text-xs text-slate-500 mt-0.5">Descreva o comportamento em linguagem natural e habilite apenas as permissões necessárias.</p>
               </div>
               <button type="button" onclick="closeModal()" class="text-slate-400 hover:text-bv-navy text-lg px-1 cursor-pointer">✕</button>
             </div>
@@ -1092,7 +1175,7 @@
                   <div class="text-[11px] font-semibold text-slate-500">Modelos rápidos</div>
                   <div class="flex flex-wrap gap-1.5">
                     ${AGENT_TEMPLATES.map(t => `
-                      <button type="button" onclick="applyTemplateToForm('${t.id}')" class="px-3 py-1.5 rounded-lg border border-bv-border bg-bv-ice hover:border-bv-blue hover:text-bv-blue font-medium text-bv-navy transition cursor-pointer">
+                      <button type="button" onclick="applyTemplateToForm('${t.id}')" class="px-2.5 py-1.5 rounded-lg border border-bv-border bg-bv-ice hover:border-bv-blue hover:text-bv-blue font-medium text-bv-navy transition cursor-pointer">
                         ${escapeHtml(t.label)}
                       </button>
                     `).join('')}
@@ -1102,74 +1185,88 @@
 
               <div>
                 <label class="block font-semibold text-bv-navy mb-1">Nome do agente *</label>
-                <input id="agt-name" name="name" type="text" required value="${escapeHtml(ag.name)}" placeholder="Ex.: Cancelamento automático financiamento Rodas contratos portados" class="w-full px-3.5 py-2.5 rounded-xl border border-bv-border bg-white focus:outline-none focus:border-bv-blue text-sm text-bv-navy" />
+                <input id="agt-name" name="name" type="text" required value="${escapeHtml(ag.name)}" placeholder="Ex.: Notificação de recursos CIB — Derivativos" class="w-full px-3.5 py-2.5 rounded-xl border border-bv-border bg-white focus:outline-none focus:border-bv-blue text-sm text-bv-navy" />
+              </div>
+
+              <div>
+                <label class="block font-semibold text-bv-navy mb-1">Instrução em linguagem natural *</label>
+                <textarea id="agt-instruction" name="instruction" rows="3" required placeholder="Descreva livremente o que o agente deve interpretar, quando agir, o que executar ou notificar..." class="w-full px-3.5 py-2.5 rounded-xl border border-bv-border bg-white focus:outline-none focus:border-bv-blue text-xs leading-relaxed">${escapeHtml(ag.instruction || '')}</textarea>
               </div>
 
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div>
-                  <label class="block font-semibold text-bv-navy mb-1">Produto / Escopo *</label>
-                  <select id="agt-product" name="productId" onchange="updatePipelinePreview()" class="w-full px-3 py-2.5 rounded-xl border border-bv-border bg-white focus:outline-none focus:border-bv-blue">
+                  <label class="block font-semibold text-bv-navy mb-1">Produto / Escopo</label>
+                  <select id="agt-product" name="productId" class="w-full px-3 py-2.5 rounded-xl border border-bv-border bg-white focus:outline-none focus:border-bv-blue">
                     <option value="ALL" ${ag.productId === 'ALL' ? 'selected' : ''}>Todos os produtos (Operações)</option>
                     ${productOptions}
                   </select>
                 </div>
                 <div>
-                  <label class="block font-semibold text-bv-navy mb-1">Fluxo (Movimentação) *</label>
+                  <label class="block font-semibold text-bv-navy mb-1">Fluxo (Movimentação)</label>
                   <select id="agt-direction" name="directionScope" class="w-full px-3 py-2.5 rounded-xl border border-bv-border bg-white focus:outline-none focus:border-bv-blue">
                     ${Object.entries(DIRECTION_SCOPES).map(([k, v]) => `<option value="${k}" ${(ag.directionScope || 'ALL') === k ? 'selected' : ''}>${escapeHtml(v)}</option>`).join('')}
                   </select>
                 </div>
               </div>
 
-              <div>
-                <label class="block font-semibold text-bv-navy mb-1">Ação operacional no HLIQ *</label>
-                <select id="agt-action-type" name="actionType" onchange="updatePipelinePreview()" class="w-full px-3 py-2.5 rounded-xl border border-bv-border bg-white focus:outline-none focus:border-bv-blue">
-                  ${actionOptgroups}
-                </select>
-              </div>
-
               <div class="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
                 <div>
-                  <label class="block font-semibold text-bv-navy mb-1">Gatilho *</label>
+                  <label class="block font-semibold text-bv-navy mb-1">Gatilho</label>
                   <select id="agt-trigger-type" name="triggerType" class="w-full px-3 py-2.5 rounded-xl border border-bv-border bg-white focus:outline-none focus:border-bv-blue">
                     ${Object.entries(TRIGGER_TYPES).map(([k, v]) => `<option value="${k}" ${ag.triggerType === k ? 'selected' : ''}>${v}</option>`).join('')}
                   </select>
                 </div>
                 <div>
-                  <label class="block font-semibold text-bv-navy mb-1">Condição / Frequência *</label>
-                  <input id="agt-trigger-detail" name="triggerDetail" type="text" required oninput="updatePipelinePreview()" value="${escapeHtml(ag.triggerDetail)}" placeholder="Ex.: Contrato portado / 16:00" class="w-full px-3 py-2.5 rounded-xl border border-bv-border bg-white focus:outline-none focus:border-bv-blue" />
+                  <label class="block font-semibold text-bv-navy mb-1">Condição / Frequência</label>
+                  <input id="agt-trigger-detail" name="triggerDetail" type="text" value="${escapeHtml(ag.triggerDetail || '')}" placeholder="Ex.: Contrato portado / 16:00" class="w-full px-3 py-2.5 rounded-xl border border-bv-border bg-white focus:outline-none focus:border-bv-blue" />
                 </div>
                 <div>
-                  <label class="block font-semibold text-bv-navy mb-1">Governança *</label>
-                  <select id="agt-governance" name="governance" onchange="updatePipelinePreview()" class="w-full px-3 py-2.5 rounded-xl border border-bv-border bg-white focus:outline-none focus:border-bv-blue">
-                    <option value="AUTO" ${ag.governance === 'AUTO' ? 'selected' : ''}>Autônomo (aplica direto)</option>
-                    <option value="APPROVAL" ${ag.governance === 'APPROVAL' ? 'selected' : ''}>Aprovação Humana (fila)</option>
+                  <label class="block font-semibold text-bv-navy mb-1">Governança</label>
+                  <select id="agt-governance" name="governance" class="w-full px-3 py-2.5 rounded-xl border border-bv-border bg-white focus:outline-none focus:border-bv-blue">
+                    <option value="AUTO" ${ag.governance === 'AUTO' ? 'selected' : ''}>Autônomo</option>
+                    <option value="APPROVAL" ${ag.governance === 'APPROVAL' ? 'selected' : ''}>Aprovação Humana</option>
                   </select>
                 </div>
               </div>
 
-              <div>
-                <label class="block font-semibold text-bv-navy mb-1">Instrução / Regra em linguagem natural *</label>
-                <textarea id="agt-rule" name="ruleText" rows="3" required placeholder="Descreva o que o agente deve interpretar, validar e executar..." class="w-full px-3.5 py-2.5 rounded-xl border border-bv-border bg-white focus:outline-none focus:border-bv-blue text-xs leading-relaxed">${escapeHtml(ag.ruleText)}</textarea>
+              <!-- Ferramentas / Permissões opcionais no HLIQ -->
+              <div class="rounded-xl border border-bv-border bg-bv-ice/60 p-4 space-y-3">
+                <div>
+                  <div class="font-semibold text-bv-navy">Ferramentas habilitadas no HLIQ <span class="font-normal text-slate-400">(opcional · multi-seleção)</span></div>
+                  <p class="text-[11px] text-slate-500 mt-0.5">Marque apenas o que o agente tem permissão de acionar, ou deixe desmarcado para atuação puramente analítica / orientada pela instrução.</p>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  ${TOOL_GROUPS.map(grp => `
+                    <div class="space-y-1.5">
+                      <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">${escapeHtml(grp.label)}</div>
+                      ${grp.items.map(it => `
+                        <label class="flex items-center gap-2 text-[11px] text-bv-navy cursor-pointer hover:text-bv-blue">
+                          <input type="checkbox" name="tools" value="${it.id}" ${checkedTools.has(it.id) ? 'checked' : ''} class="rounded border-bv-border text-bv-blue" />
+                          <span>${escapeHtml(it.label)}</span>
+                        </label>
+                      `).join('')}
+                    </div>
+                  `).join('')}
+                </div>
               </div>
 
-              <!-- Prévia do Pipeline -->
-              <div class="rounded-xl border border-bv-border bg-bv-ice/70 p-3.5 space-y-2">
-                <div class="text-[11px] font-semibold text-slate-500">Fluxo do agente</div>
-                <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
-                  <div class="rounded-lg bg-white border border-bv-border px-3 py-2">
-                    <div class="text-[10px] text-slate-400">1. Leitura</div>
-                    <div id="prev-step-1" class="font-semibold text-bv-navy truncate mt-0.5"></div>
+              <!-- Etapas livres do fluxo (N passos editáveis) -->
+              <div class="rounded-xl border border-bv-border bg-bv-ice/60 p-4 space-y-2.5">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <span class="font-semibold text-bv-navy">Etapas do fluxo</span>
+                    <span class="text-[11px] text-slate-400 ml-1">(livre · 1 a N passos)</span>
                   </div>
-                  <div class="rounded-lg bg-white border border-bv-border px-3 py-2">
-                    <div class="text-[10px] text-slate-400">2. Regra</div>
-                    <div id="prev-step-2" class="font-semibold text-bv-navy truncate mt-0.5"></div>
-                  </div>
-                  <div class="rounded-lg bg-white border border-bv-border px-3 py-2">
-                    <div class="text-[10px] text-slate-400">3. Ação</div>
-                    <div id="prev-step-3" class="font-semibold text-bv-blue truncate mt-0.5"></div>
+                  <div class="flex items-center gap-2">
+                    <button type="button" onclick="autoSuggestModalSteps()" class="px-2.5 py-1 rounded-lg border border-bv-border bg-white hover:border-bv-blue hover:text-bv-blue text-[11px] font-semibold text-slate-600 cursor-pointer">
+                      Sugerir pela instrução
+                    </button>
+                    <button type="button" onclick="addModalStep()" class="px-2.5 py-1 rounded-lg bg-bv-navy text-white text-[11px] font-semibold cursor-pointer">
+                      + Etapa
+                    </button>
                   </div>
                 </div>
+                <div id="modal-steps-list" class="space-y-2"></div>
               </div>
 
               <div class="flex items-center justify-between gap-3 pt-3 border-t border-bv-border">
@@ -1185,23 +1282,22 @@
           </form>
         </div>
       `;
-      updatePipelinePreview();
+      renderModalStepsEditor();
     }
 
     function saveAgentForm(e, existingId) {
       e.preventDefault();
       const fd = new FormData(e.target);
-      const productId = String(fd.get('productId'));
+      const productId = String(fd.get('productId') || 'ALL');
       const directionScope = String(fd.get('directionScope') || 'ALL');
-      const triggerDetail = String(fd.get('triggerDetail')).trim();
-      const actionType = String(fd.get('actionType'));
-      const governance = String(fd.get('governance'));
-
-      const pipeline = [
-        `Parsing ${productId === 'ALL' ? 'Geral' : labelProduct(productId)}`,
-        triggerDetail.length > 22 ? triggerDetail.slice(0, 22) + '…' : triggerDetail,
-        governance === 'APPROVAL' ? 'Fila de aprovação' : (ACTION_TYPES[actionType]?.short || 'Executar'),
-      ];
+      const triggerDetail = String(fd.get('triggerDetail') || '').trim() || 'Sob demanda';
+      const instruction = String(fd.get('instruction') || '').trim();
+      const governance = String(fd.get('governance') || 'AUTO');
+      const tools = getCheckedModalTools();
+      let cleanSteps = modalDraftSteps.map(s => String(s || '').trim()).filter(Boolean);
+      if (cleanSteps.length === 0) {
+        cleanSteps = suggestStepsFromConfig(productId, triggerDetail, instruction, tools);
+      }
 
       if (existingId) {
         const ag = appStore.agents.find(a => a.id === existingId);
@@ -1212,10 +1308,10 @@
           ag.segment = segmentForProduct(productId);
           ag.triggerType = String(fd.get('triggerType'));
           ag.triggerDetail = triggerDetail;
-          ag.actionType = actionType;
           ag.governance = governance;
-          ag.ruleText = String(fd.get('ruleText')).trim();
-          ag.pipeline = pipeline;
+          ag.tools = tools;
+          ag.instruction = instruction;
+          ag.steps = cleanSteps;
         }
         showToast('Agente atualizado.', 'success');
       } else {
@@ -1227,11 +1323,11 @@
           segment: segmentForProduct(productId),
           triggerType: String(fd.get('triggerType')),
           triggerDetail,
-          actionType,
           governance,
           active: true,
-          ruleText: String(fd.get('ruleText')).trim(),
-          pipeline,
+          tools,
+          instruction,
+          steps: cleanSteps,
           lastRunAt: 'Nunca executado',
           lastRunSummary: 'Pronto para execução',
           runsCount: 0,
@@ -1384,7 +1480,7 @@
         if (appStore.statusFilter === 'ACTIVE' && !a.active) return false;
         if (appStore.statusFilter === 'PAUSED' && a.active) return false;
         if (!q) return true;
-        return [a.name, productDisplay(a.productId), a.segment, a.ruleText, a.triggerDetail].join(' ').toLowerCase().includes(q);
+        return [a.name, productDisplay(a.productId), a.segment, a.instruction, a.triggerDetail, ...(a.steps || [])].join(' ').toLowerCase().includes(q);
       });
 
       const activeCount = appStore.agents.filter(a => a.active).length;
@@ -1424,7 +1520,7 @@
             </div>
 
             <div class="relative flex-1 min-w-[200px]">
-              <input id="agent-search" type="text" value="${escapeHtml(appStore.searchQuery)}" oninput="handleSearch(this.value)" placeholder="Buscar agente, produto ou regra..." class="w-full pl-9 pr-3 py-1.5 rounded-lg border border-bv-border bg-bv-ice text-xs text-bv-navy placeholder:text-slate-400 focus:outline-none focus:border-bv-blue focus:bg-white" />
+              <input id="agent-search" type="text" value="${escapeHtml(appStore.searchQuery)}" oninput="handleSearch(this.value)" placeholder="Buscar agente, produto ou instrução..." class="w-full pl-9 pr-3 py-1.5 rounded-lg border border-bv-border bg-bv-ice text-xs text-bv-navy placeholder:text-slate-400 focus:outline-none focus:border-bv-blue focus:bg-white" />
               <svg class="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
             </div>
           </div>
@@ -1440,7 +1536,12 @@
             <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
               ${agPage.items.map(ag => {
                 const isRunning = runningState && runningState.agentId === ag.id;
-                const activeStep = isRunning ? runningState.step : 0;
+                const activeIdx = isRunning ? runningState.stepIndex : -1;
+                const steps = (ag.steps && ag.steps.length) ? ag.steps : ['Executar instrução'];
+                const toolsText = (ag.tools && ag.tools.length)
+                  ? ag.tools.map(id => TOOL_BY_ID[id]?.short || id).join(' · ')
+                  : 'Orientado pela instrução (somente leitura)';
+
                 return `
                   <div class="bg-white rounded-xl border ${isRunning ? 'border-bv-blue ring-2 ring-bv-blue/15' : 'border-bv-border'} p-5 flex flex-col justify-between gap-4 transition ${!ag.active ? 'opacity-70' : ''}">
                     <div class="space-y-3">
@@ -1464,25 +1565,29 @@
                         <span class="text-slate-600">${TRIGGER_TYPES[ag.triggerType] || ag.triggerType}: <strong class="font-medium text-bv-navy">${escapeHtml(ag.triggerDetail)}</strong></span>
                       </div>
 
-                      <p class="text-xs text-slate-600 leading-relaxed">${escapeHtml(ag.ruleText)}</p>
+                      <p class="text-xs text-slate-600 leading-relaxed">${escapeHtml(ag.instruction || '')}</p>
 
-                      <!-- Pipeline horizontal de 3 etapas (slide 03 / AGENTES) -->
-                      <div class="grid grid-cols-3 gap-2 pt-1">
-                        ${(ag.pipeline || ['Parsing', 'Regra', 'Ação']).map((stepLbl, idx) => {
-                          const stepNum = idx + 1;
-                          const isCurrent = activeStep === stepNum;
-                          const isDone = activeStep > stepNum;
+                      <!-- Fluxo dinâmico de N etapas -->
+                      <div class="flex flex-wrap items-center gap-1.5 pt-1">
+                        ${steps.map((stepLbl, idx) => {
+                          const isCurrent = isRunning && activeIdx === idx;
+                          const isDone = isRunning && activeIdx > idx;
                           const boxCls = isCurrent
                             ? 'border-bv-blue bg-bv-soft text-bv-blue font-semibold'
                             : isDone
                               ? 'border-bv-cyan/60 bg-bv-cyanSoft text-bv-navy font-medium'
-                              : 'border-bv-border bg-bv-ice/70 text-slate-600';
+                              : 'border-bv-border bg-bv-ice/80 text-slate-600';
                           return `
-                            <div class="rounded-lg border px-2.5 py-2 text-[11px] truncate transition ${boxCls}" title="${escapeHtml(stepLbl)}">
-                              <span class="text-[10px] opacity-60 mr-1">${stepNum}.</span>${escapeHtml(stepLbl)}
-                            </div>
+                            <span class="inline-flex items-center rounded-lg border px-2.5 py-1.5 text-[11px] transition ${boxCls}">
+                              <span class="text-[10px] opacity-60 mr-1">${idx + 1}.</span>${escapeHtml(stepLbl)}
+                            </span>
+                            ${idx < steps.length - 1 ? '<span class="text-slate-300 text-xs select-none">→</span>' : ''}
                           `;
                         }).join('')}
+                      </div>
+
+                      <div class="text-[11px] text-slate-400">
+                        Permissões: <span class="text-slate-600">${escapeHtml(toolsText)}</span>
                       </div>
                     </div>
 
@@ -1606,7 +1711,7 @@
           <div class="flex items-center justify-between gap-2">
             <div>
               <h2 class="font-display font-bold text-base text-bv-navy">Histórico de Execuções</h2>
-              <p class="text-xs text-slate-500 mt-0.5">Rastreabilidade completa de leitura, avaliação e ação de cada agente.</p>
+              <p class="text-xs text-slate-500 mt-0.5">Rastreabilidade passo a passo de cada execução de agente.</p>
             </div>
             <span class="text-xs text-slate-400 tabular-nums">${appStore.runs.length.toLocaleString('pt-BR')} execução(ões)</span>
           </div>
@@ -1638,7 +1743,7 @@
 
                     ${isOpen ? `
                       <div class="px-5 pb-4 pt-1 bg-bv-ice/50 border-t border-bv-border/70 space-y-3">
-                        <div class="grid grid-cols-1 md:grid-cols-3 gap-2.5 pt-2">
+                        <div class="grid grid-cols-1 md:grid-cols-2 ${(r.steps || []).length <= 2 ? 'lg:grid-cols-2' : (r.steps || []).length === 3 ? 'lg:grid-cols-3' : 'lg:grid-cols-4'} gap-2.5 pt-2">
                           ${(r.steps || []).map(st => `
                             <div class="rounded-lg bg-white border border-bv-border p-3 text-xs">
                               <div class="font-semibold text-bv-navy">${escapeHtml(st.title)}</div>
@@ -1648,7 +1753,7 @@
                         </div>
                         ${r.notificationPreview ? `
                           <div class="rounded-lg bg-white border border-bv-cyan/40 p-3 text-xs">
-                            <div class="text-[10px] font-semibold uppercase tracking-wider text-bv-navy/70 mb-1">Conteúdo da notificação disparada</div>
+                            <div class="text-[10px] font-semibold uppercase tracking-wider text-bv-navy/70 mb-1">Conteúdo da notificação / resumo gerado</div>
                             <div class="text-slate-700">${escapeHtml(r.notificationPreview)}</div>
                           </div>
                         ` : ''}
