@@ -385,6 +385,12 @@
       renderApp(store.getState());
     }
 
+    function jumpToPaginationPage(key, rawValue, totalPages) {
+      const maxP = Math.max(1, Number(totalPages) || 1);
+      const parsed = Math.max(1, Math.min(maxP, Math.floor(Number(rawValue) || 1)));
+      setPaginationPage(key, parsed);
+    }
+
     function resetAllPagination() {
       Object.keys(paginationState).forEach(k => { paginationState[k].page = 1; });
     }
@@ -415,6 +421,54 @@
               <button type="button" onclick="setPaginationPage('${key}', ${meta.page - 1})" ${meta.page <= 1 ? 'disabled' : ''} aria-label="Página anterior" class="w-6 h-6 rounded-md border border-borderLight bg-white hover:bg-canvas disabled:opacity-35 disabled:cursor-not-allowed text-navy-900 font-semibold flex items-center justify-center cursor-pointer">‹</button>
               <span class="px-1.5 font-semibold text-navy-900 tabular-nums">${fmt(meta.page)} / ${fmt(meta.totalPages)}</span>
               <button type="button" onclick="setPaginationPage('${key}', ${meta.page + 1})" ${meta.page >= meta.totalPages ? 'disabled' : ''} aria-label="Próxima página" class="w-6 h-6 rounded-md border border-borderLight bg-white hover:bg-canvas disabled:opacity-35 disabled:cursor-not-allowed text-navy-900 font-semibold flex items-center justify-center cursor-pointer">›</button>
+            </div>
+          </div>
+        `;
+      }
+
+      if (opts.panel) {
+        const panelTokens = buildPageTokens(meta.page, meta.totalPages);
+        return `
+          <div class="pt-2.5 border-t border-borderSubtle/80 space-y-2 text-[11px] text-slate-500">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span class="tabular-nums">Mostrando <strong class="text-navy-900">${fmt(meta.start)}–${fmt(meta.end)}</strong> de <strong class="text-navy-900">${fmt(meta.total)}</strong></span>
+              <label class="inline-flex items-center gap-1.5">
+                <span>Por pág.</span>
+                <select aria-label="Itens por página" onchange="setPaginationSize('${key}', this.value)" class="px-1.5 py-0.5 rounded-md border border-borderLight bg-white text-[11px] font-semibold text-navy-900 cursor-pointer">
+                  ${sizes.map(sz => `<option value="${sz}" ${meta.pageSize === sz ? 'selected' : ''}>${sz}</option>`).join('')}
+                </select>
+              </label>
+            </div>
+
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="inline-flex items-center gap-1">
+                <button type="button" onclick="setPaginationPage('${key}', ${meta.page - 1})" ${meta.page <= 1 ? 'disabled' : ''} aria-label="Página anterior" class="h-7 px-2 rounded-md border border-borderLight bg-white hover:bg-canvas disabled:opacity-35 disabled:cursor-not-allowed text-[11px] font-semibold text-navy-900 transition cursor-pointer">
+                  ‹ <span class="hidden sm:inline">Ant.</span>
+                </button>
+
+                <span class="sm:hidden px-2 font-semibold text-navy-900 tabular-nums">${fmt(meta.page)} / ${fmt(meta.totalPages)}</span>
+
+                <div class="hidden sm:inline-flex items-center gap-1">
+                  ${panelTokens.map(tok => tok === '...'
+                    ? `<span class="px-1 text-slate-400">…</span>`
+                    : `<button type="button" onclick="setPaginationPage('${key}', ${tok})" class="min-w-[26px] h-7 px-1.5 rounded-md text-[11px] font-semibold tabular-nums transition cursor-pointer ${tok === meta.page ? 'bg-navy-900 text-white' : 'border border-borderLight bg-white hover:bg-canvas text-navy-900'}">${fmt(tok)}</button>`
+                  ).join('')}
+                </div>
+
+                <button type="button" onclick="setPaginationPage('${key}', ${meta.page + 1})" ${meta.page >= meta.totalPages ? 'disabled' : ''} aria-label="Próxima página" class="h-7 px-2 rounded-md border border-borderLight bg-white hover:bg-canvas disabled:opacity-35 disabled:cursor-not-allowed text-[11px] font-semibold text-navy-900 transition cursor-pointer">
+                  <span class="hidden sm:inline">Próx.</span> ›
+                </button>
+              </div>
+
+              ${meta.totalPages > 3 ? `
+                <label class="inline-flex items-center gap-1 text-[11px]">
+                  <span class="text-slate-400">Ir pág.</span>
+                  <input type="number" min="1" max="${meta.totalPages}" value="${meta.page}" aria-label="Ir para página"
+                    onchange="jumpToPaginationPage('${key}', this.value, ${meta.totalPages})"
+                    onkeydown="if (event.key === 'Enter') { event.preventDefault(); jumpToPaginationPage('${key}', this.value, ${meta.totalPages}); }"
+                    class="w-14 h-7 px-1.5 rounded-md border border-borderLight bg-white text-[11px] font-semibold text-navy-900 tabular-nums text-center focus:outline-none focus:border-royal-500" />
+                </label>
+              ` : ''}
             </div>
           </div>
         `;
@@ -2409,7 +2463,37 @@
       return Array.from(map.values());
     }
 
+    const sandboxProductSearch = {};
+
+    function filterSandboxProductItems(items, productId) {
+      const q = (sandboxProductSearch[productId] || '').trim().toLowerCase();
+      if (!q) return items;
+      return items.filter(p => [
+        p.businessReference, p.counterparty, p.scheme, labelScheme(p.scheme),
+        p.direction, labelDirection(p.direction), p.lastOutcome || 'Pronto',
+        String(p.amount), formatBRL(p.amount),
+      ].join(' ').toLowerCase().includes(q));
+    }
+
+    function setSandboxProductSearch(productId, value) {
+      sandboxProductSearch[productId] = value;
+      const cfg = getPaginationConfig('sandboxProd_' + productId, 3);
+      cfg.page = 1;
+      renderApp(store.getState());
+      const input = document.getElementById(`sbx-prod-search-${productId}`);
+      if (input) {
+        input.focus();
+        const len = input.value.length;
+        try { input.setSelectionRange(len, len); } catch {}
+      }
+    }
+
     function toggleSandboxProduct(productId) {
+      const isOpening = store.getState().sandboxExpandedProduct !== productId;
+      if (isOpening) {
+        const cfg = getPaginationConfig('sandboxProd_' + productId, 3);
+        cfg.page = 1;
+      }
       store.update(s => {
         s.sandboxExpandedProduct = s.sandboxExpandedProduct === productId ? null : productId;
       });
@@ -2487,8 +2571,13 @@
         const lastNonPronto = [...group.items].reverse().find(x => x.lastOutcome && x.lastOutcome !== 'Pronto');
         const prodOutcome = lastNonPronto ? lastNonPronto.lastOutcome : 'Pronto';
         const dirParts = [];
-        if (cashoutCount) dirParts.push(`↗ ${cashoutCount} desemb.`);
-        if (cashinCount) dirParts.push(`↙ ${cashinCount} receb.`);
+        if (cashoutCount) dirParts.push(`↗ ${cashoutCount.toLocaleString('pt-BR')} desemb.`);
+        if (cashinCount) dirParts.push(`↙ ${cashinCount.toLocaleString('pt-BR')} receb.`);
+
+        const localQuery = sandboxProductSearch[group.productId] || '';
+        const localItems = isExpanded ? filterSandboxProductItems(group.items, group.productId) : group.items;
+        const prodPageKey = 'sandboxProd_' + group.productId;
+        const prodPage = isExpanded ? paginateList(localItems, prodPageKey, 3) : null;
 
         return `
           <div id="sbx-prod-${group.productId}" class="bg-white rounded-xl border ${isExpanded ? 'border-royal-500 ring-1 ring-royal-500/20' : 'border-borderLight hover:border-royal-500/60'} transition relative z-10 overflow-hidden">
@@ -2498,8 +2587,8 @@
                   <span class="font-display font-bold text-sm text-navy-900 truncate">${escapeHtml(labelProduct(group.productId))}</span>
                   <span class="font-mono text-[10px] text-slate-400">${group.planId}</span>
                 </div>
-                <div class="mt-0.5 text-[11px] text-slate-500">
-                  <span>${group.items.length} ${group.items.length === 1 ? 'obrigação' : 'obrigações'}</span>
+                <div class="mt-0.5 text-[11px] text-slate-500 tabular-nums">
+                  <span>${group.items.length.toLocaleString('pt-BR')} ${group.items.length === 1 ? 'obrigação' : 'obrigações'}</span>
                   ${dirParts.length ? `<span class="text-slate-300 mx-1">·</span><span>${dirParts.join(' · ')}</span>` : ''}
                 </div>
               </div>
@@ -2514,19 +2603,43 @@
             ${isExpanded ? `
               <div class="border-t border-borderSubtle bg-canvas/50 p-3 space-y-2.5">
                 <div class="flex flex-wrap items-center justify-between gap-2">
-                  <span class="text-[11px] font-semibold text-slate-500">Obrigações (${group.items.length})</span>
-                  <div class="flex items-center gap-1.5">
+                  <span class="text-[11px] font-semibold text-slate-500 tabular-nums">
+                    Obrigações (${localQuery ? `${localItems.length.toLocaleString('pt-BR')} de ${group.items.length.toLocaleString('pt-BR')}` : group.items.length.toLocaleString('pt-BR')})
+                  </span>
+                  <div class="flex flex-wrap items-center gap-1.5">
                     <button type="button" onclick="openSandboxProfileModal(null, '${group.productId}')" class="px-2 py-1 rounded-md text-[11px] font-semibold bg-white hover:bg-canvas text-navy-900 border border-borderLight transition cursor-pointer">
                       + Obrigação
                     </button>
-                    <button type="button" onclick="dispatchSandboxProductAll('${group.productId}')" class="px-2.5 py-1 rounded-md text-[11px] font-semibold bg-navy-900 hover:bg-navy-800 text-white transition cursor-pointer">
-                      Disparar todas (${group.items.length})
+                    <button type="button" onclick="dispatchSandboxProductAll('${group.productId}')" ${localItems.length === 0 ? 'disabled' : ''} class="px-2.5 py-1 rounded-md text-[11px] font-semibold bg-navy-900 hover:bg-navy-800 disabled:opacity-40 text-white transition cursor-pointer tabular-nums">
+                      ${localQuery ? `Disparar filtradas (${localItems.length.toLocaleString('pt-BR')})` : `Disparar todas (${group.items.length.toLocaleString('pt-BR')})`}
                     </button>
                   </div>
                 </div>
-                <div class="space-y-2 max-h-80 overflow-y-auto pr-0.5">
-                  ${group.items.map(renderObligationItem).join('')}
+
+                <!-- Busca local para alto volume de obrigações do responsável -->
+                <div class="relative">
+                  <svg class="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35m0 0A7.5 7.5 0 1010.5 18a7.5 7.5 0 006.15-3.35z" />
+                  </svg>
+                  <input id="sbx-prod-search-${group.productId}" type="text" value="${escapeHtml(localQuery)}"
+                    oninput="setSandboxProductSearch('${group.productId}', this.value)"
+                    placeholder="Buscar referência, contraparte, arranjo ou status..."
+                    class="w-full pl-8 ${localQuery ? 'pr-7' : 'pr-3'} py-1.5 rounded-lg border border-borderLight bg-white text-xs text-navy-900 placeholder:text-slate-400 focus:outline-none focus:border-royal-500" />
+                  ${localQuery ? `
+                    <button type="button" onclick="setSandboxProductSearch('${group.productId}', '')" aria-label="Limpar busca do responsável" class="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-navy-900 text-xs px-0.5 cursor-pointer">✕</button>
+                  ` : ''}
                 </div>
+
+                ${prodPage.total === 0 ? `
+                  <div class="bg-white rounded-lg border border-borderLight p-4 text-center text-[11px] text-slate-400">
+                    Nenhuma obrigação encontrada para "${escapeHtml(localQuery)}".
+                  </div>
+                ` : `
+                  <div class="space-y-2 ${prodPage.pageSize > 5 ? 'max-h-[420px] overflow-y-auto pr-0.5' : ''}">
+                    ${prodPage.items.map(renderObligationItem).join('')}
+                  </div>
+                  ${renderPaginationBar(prodPage, prodPageKey, { panel: true, sizes: [3, 5, 10, 25, 50] })}
+                `}
               </div>
             ` : ''}
           </div>
@@ -3021,9 +3134,9 @@
     }
 
     async function dispatchSandboxProductAll(productId) {
-      const visibleIds = filterSandboxProfiles(store.getState().sandboxProfiles || [], store.getState())
-        .filter(p => p.productId === productId)
-        .map(p => p.id);
+      const productItems = filterSandboxProfiles(store.getState().sandboxProfiles || [], store.getState())
+        .filter(p => p.productId === productId);
+      const visibleIds = filterSandboxProductItems(productItems, productId).map(p => p.id);
       for (const id of visibleIds) {
         if (store.getState().activeRoute !== 'sandbox') break;
         await dispatchSandboxProfile(id);
@@ -3252,7 +3365,10 @@
           const idx = s.sandboxProfiles.findIndex(x => x.id === existingId);
           if (idx >= 0) s.sandboxProfiles[idx] = data;
         } else {
-          s.sandboxProfiles.push(data);
+          s.sandboxProfiles.unshift(data);
+          sandboxProductSearch[productId] = '';
+          const cfg = getPaginationConfig('sandboxProd_' + productId, 3);
+          cfg.page = 1;
         }
         s.sandboxExpandedProduct = productId;
       });
