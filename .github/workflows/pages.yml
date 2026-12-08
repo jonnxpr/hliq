@@ -26,9 +26,11 @@ jobs:
 
       - name: Prepare site artifact
         run: |
-          mkdir -p _site
+          mkdir -p _site/shared _site/chat
           cp hliq_hub_de_liquida_es_spa.html _site/index.html
           cp hliq_hub_de_liquida_es_spa.html _site/hliq_hub_de_liquida_es_spa.html
+          cp shared/hliq-data.js _site/shared/hliq-data.js
+          cp chat/index.html _site/chat/index.html
           touch _site/.nojekyll
 
       - name: Setup Pages
