@@ -340,7 +340,127 @@
       return plan?.routing.allowedScheme[0] === scheme;
     }
 
+    /* =========================================================================
+       4B. PAGINAÇÃO RESPONSIVA ESCALÁVEL (PRONTO PARA ALTO VOLUME)
+       ========================================================================= */
+    const paginationState = {};
+
+    function getPaginationConfig(key, defaultSize = 10) {
+      if (!paginationState[key]) {
+        paginationState[key] = { page: 1, pageSize: defaultSize };
+      }
+      return paginationState[key];
+    }
+
+    function paginateList(list, key, defaultSize = 10) {
+      const cfg = getPaginationConfig(key, defaultSize);
+      const total = list.length;
+      const pageSize = cfg.pageSize || defaultSize;
+      const totalPages = Math.max(1, Math.ceil(total / pageSize));
+      if (cfg.page > totalPages) cfg.page = totalPages;
+      if (cfg.page < 1) cfg.page = 1;
+      const startIdx = (cfg.page - 1) * pageSize;
+      const items = list.slice(startIdx, startIdx + pageSize);
+      return {
+        items,
+        page: cfg.page,
+        pageSize,
+        total,
+        totalPages,
+        start: total === 0 ? 0 : startIdx + 1,
+        end: Math.min(total, startIdx + items.length),
+      };
+    }
+
+    function setPaginationPage(key, page) {
+      const cfg = getPaginationConfig(key);
+      cfg.page = Math.max(1, Number(page) || 1);
+      renderApp(store.getState());
+    }
+
+    function setPaginationSize(key, size) {
+      const cfg = getPaginationConfig(key);
+      cfg.pageSize = Math.max(1, Number(size) || 10);
+      cfg.page = 1;
+      renderApp(store.getState());
+    }
+
+    function resetAllPagination() {
+      Object.keys(paginationState).forEach(k => { paginationState[k].page = 1; });
+    }
+
+    function buildPageTokens(current, total) {
+      if (total <= 5) return Array.from({ length: total }, (_, i) => i + 1);
+      const tokens = [1];
+      if (current > 3) tokens.push('...');
+      const from = Math.max(2, current - 1);
+      const to = Math.min(total - 1, current + 1);
+      for (let p = from; p <= to; p++) tokens.push(p);
+      if (current < total - 2) tokens.push('...');
+      tokens.push(total);
+      return tokens;
+    }
+
+    function renderPaginationBar(meta, key, opts = {}) {
+      if (!meta || meta.total === 0) return '';
+      const compact = Boolean(opts.compact);
+      const sizes = opts.sizes || [10, 25, 50, 100];
+      const fmt = (n) => Number(n).toLocaleString('pt-BR');
+
+      if (compact) {
+        return `
+          <div class="px-3 py-2 border-t border-borderSubtle bg-white flex items-center justify-between gap-2 text-[11px] text-slate-500">
+            <span class="tabular-nums">${fmt(meta.start)}–${fmt(meta.end)} de ${fmt(meta.total)}</span>
+            <div class="inline-flex items-center gap-1">
+              <button type="button" onclick="setPaginationPage('${key}', ${meta.page - 1})" ${meta.page <= 1 ? 'disabled' : ''} aria-label="Página anterior" class="w-6 h-6 rounded-md border border-borderLight bg-white hover:bg-canvas disabled:opacity-35 disabled:cursor-not-allowed text-navy-900 font-semibold flex items-center justify-center cursor-pointer">‹</button>
+              <span class="px-1.5 font-semibold text-navy-900 tabular-nums">${fmt(meta.page)} / ${fmt(meta.totalPages)}</span>
+              <button type="button" onclick="setPaginationPage('${key}', ${meta.page + 1})" ${meta.page >= meta.totalPages ? 'disabled' : ''} aria-label="Próxima página" class="w-6 h-6 rounded-md border border-borderLight bg-white hover:bg-canvas disabled:opacity-35 disabled:cursor-not-allowed text-navy-900 font-semibold flex items-center justify-center cursor-pointer">›</button>
+            </div>
+          </div>
+        `;
+      }
+
+      const tokens = buildPageTokens(meta.page, meta.totalPages);
+      const wrapperCls = opts.embedded
+        ? 'pt-3 mt-3 border-t border-borderSubtle flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs'
+        : 'px-4 py-3 border-t border-borderSubtle bg-canvas/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs';
+
+      return `
+        <div class="${wrapperCls}">
+          <div class="flex flex-wrap items-center justify-between sm:justify-start gap-2.5 text-slate-500">
+            <span class="tabular-nums">Mostrando <strong class="text-navy-900">${fmt(meta.start)}–${fmt(meta.end)}</strong> de <strong class="text-navy-900">${fmt(meta.total)}</strong></span>
+            <label class="inline-flex items-center gap-1.5 text-[11px]">
+              <span>Por pág.</span>
+              <select onchange="setPaginationSize('${key}', this.value)" class="px-2 py-1 rounded-lg border border-borderLight bg-white text-xs font-semibold text-navy-900 cursor-pointer">
+                ${sizes.map(sz => `<option value="${sz}" ${meta.pageSize === sz ? 'selected' : ''}>${sz}</option>`).join('')}
+              </select>
+            </label>
+          </div>
+
+          <div class="flex items-center justify-between sm:justify-end gap-1.5">
+            <button type="button" onclick="setPaginationPage('${key}', ${meta.page - 1})" ${meta.page <= 1 ? 'disabled' : ''} class="px-2.5 py-1.5 rounded-lg border border-borderLight bg-white hover:bg-canvas disabled:opacity-40 disabled:cursor-not-allowed text-xs font-semibold text-navy-900 transition cursor-pointer">
+              ‹ Anterior
+            </button>
+
+            <span class="sm:hidden text-xs font-semibold text-navy-900 tabular-nums px-2">Pág. ${fmt(meta.page)} de ${fmt(meta.totalPages)}</span>
+
+            <div class="hidden sm:inline-flex items-center gap-1">
+              ${tokens.map(tok => tok === '...'
+                ? `<span class="px-1.5 text-slate-400">…</span>`
+                : `<button type="button" onclick="setPaginationPage('${key}', ${tok})" class="min-w-[30px] h-8 px-2 rounded-lg text-xs font-semibold tabular-nums transition cursor-pointer ${tok === meta.page ? 'bg-navy-900 text-white' : 'border border-borderLight bg-white hover:bg-canvas text-navy-900'}">${fmt(tok)}</button>`
+              ).join('')}
+            </div>
+
+            <button type="button" onclick="setPaginationPage('${key}', ${meta.page + 1})" ${meta.page >= meta.totalPages ? 'disabled' : ''} class="px-2.5 py-1.5 rounded-lg border border-borderLight bg-white hover:bg-canvas disabled:opacity-40 disabled:cursor-not-allowed text-xs font-semibold text-navy-900 transition cursor-pointer">
+              Próxima ›
+            </button>
+          </div>
+        </div>
+      `;
+    }
+
     function setGlobalFilter(patch) {
+      resetAllPagination();
       store.update(s => {
         Object.assign(s, patch);
         const validOwners = new Set(getUniqueOwners(s, true).map(ow => ow.productId));
@@ -774,6 +894,7 @@
     }
 
     function handleGlobalSearch(val) {
+      resetAllPagination();
       store.update(s => { s.searchQuery = val; });
       const el = document.getElementById('global-search');
       if (el) { el.focus(); el.setSelectionRange(val.length, val.length); }
@@ -1292,28 +1413,34 @@
           </div>
 
           <!-- Eventos Recentes -->
-          <section class="bg-white rounded-xl border border-borderLight p-5">
-            <div class="flex items-center justify-between mb-3">
-              <h2 class="font-display font-bold text-base text-navy-900">Eventos Recentes</h2>
-              <span class="text-xs text-slate-400">${filteredEvents.length} registro(s)</span>
-            </div>
-            <div class="divide-y divide-borderSubtle max-h-64 overflow-y-auto">
-              ${filteredEvents.length === 0 ? `<div class="py-8 text-center text-xs text-slate-400">Nenhum evento para os filtros selecionados.</div>` : filteredEvents.slice(0, 10).map(ev => `
-                <div onclick="openObligationDrawer('${ev.obligationId}')" class="py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-1 sm:gap-3 hover:bg-canvas px-2 rounded-lg transition cursor-pointer">
-                  <div class="flex flex-wrap sm:flex-nowrap items-center gap-2 min-w-0">
-                    <span class="font-mono text-[11px] text-slate-400 tabular-nums shrink-0">${ev.ts}</span>
-                    <span title="${ev.name}" class="text-xs font-semibold text-navy-900 shrink-0">${escapeHtml(labelEvent(ev.name))}</span>
-                    <span class="text-slate-300 hidden sm:inline">·</span>
-                    <span class="text-xs text-slate-600 sm:truncate">${escapeHtml(ev.detail)}</span>
-                  </div>
-                  <div class="flex items-center gap-2.5 text-[11px] shrink-0">
-                    <span class="text-slate-500 font-medium">${escapeHtml(labelProduct(ev.owner))}</span>
-                    <span class="font-mono text-royal-600">${ev.obligationId}</span>
-                  </div>
+          ${(() => {
+            const evPage = paginateList(filteredEvents, 'dashEvents', 5);
+            return `
+              <section class="bg-white rounded-xl border border-borderLight p-5">
+                <div class="flex items-center justify-between mb-3">
+                  <h2 class="font-display font-bold text-base text-navy-900">Eventos Recentes</h2>
+                  <span class="text-xs text-slate-400 tabular-nums">${filteredEvents.length.toLocaleString('pt-BR')} registro(s)</span>
                 </div>
-              `).join('')}
-            </div>
-          </section>
+                <div class="divide-y divide-borderSubtle">
+                  ${evPage.total === 0 ? `<div class="py-8 text-center text-xs text-slate-400">Nenhum evento para os filtros selecionados.</div>` : evPage.items.map(ev => `
+                    <div onclick="openObligationDrawer('${ev.obligationId}')" class="py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-1 sm:gap-3 hover:bg-canvas px-2 rounded-lg transition cursor-pointer">
+                      <div class="flex flex-wrap sm:flex-nowrap items-center gap-2 min-w-0">
+                        <span class="font-mono text-[11px] text-slate-400 tabular-nums shrink-0">${ev.ts}</span>
+                        <span title="${ev.name}" class="text-xs font-semibold text-navy-900 shrink-0">${escapeHtml(labelEvent(ev.name))}</span>
+                        <span class="text-slate-300 hidden sm:inline">·</span>
+                        <span class="text-xs text-slate-600 sm:truncate">${escapeHtml(ev.detail)}</span>
+                      </div>
+                      <div class="flex items-center gap-2.5 text-[11px] shrink-0">
+                        <span class="text-slate-500 font-medium">${escapeHtml(labelProduct(ev.owner))}</span>
+                        <span class="font-mono text-royal-600">${ev.obligationId}</span>
+                      </div>
+                    </div>
+                  `).join('')}
+                </div>
+                ${renderPaginationBar(evPage, 'dashEvents', { embedded: true, sizes: [5, 10, 25, 50] })}
+              </section>
+            `;
+          })()}
         </div>
       `;
     }
@@ -1406,13 +1533,14 @@
                 <span class="text-xs font-semibold text-slate-500">${stageObls.length} obrigação(ões)</span>
               </div>
 
-              ${stageObls.length === 0 ? `
-                <div class="py-10 text-center text-xs text-slate-400">
-                  Nenhuma obrigação nesta etapa.
-                </div>
-              ` : `
+              ${(() => {
+                const stPage = paginateList(stageObls, 'fluxoStage', 5);
+                if (stPage.total === 0) {
+                  return `<div class="py-10 text-center text-xs text-slate-400">Nenhuma obrigação nesta etapa.</div>`;
+                }
+                return `
                 <div class="divide-y divide-borderSubtle">
-                  ${stageObls.map(o => `
+                  ${stPage.items.map(o => `
                     <div class="py-3.5 first:pt-0 last:pb-0 space-y-2">
                       <div class="flex flex-wrap items-start justify-between gap-2">
                         <div class="min-w-0">
@@ -1457,7 +1585,9 @@
                     </div>
                   `).join('')}
                 </div>
-              `}
+                ${renderPaginationBar(stPage, 'fluxoStage', { embedded: true, sizes: [5, 10, 25] })}
+                `;
+              })()}
             </section>
 
             <!-- Painel de Readback -->
@@ -1473,18 +1603,19 @@
                     { id: 'PENDING', label: `Pendentes (${pendingCount})` },
                     { id: 'NOT_SETTLED', label: `Bloqueadas (${notSettledCount})` },
                   ].map(f => `
-                    <button onclick="store.update(s => s.readbackFilter = '${f.id}')" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer transition ${state.readbackFilter === f.id ? 'bg-navy-900 text-white' : 'bg-canvas text-slate-600 hover:bg-slate-200/70'}">${f.label}</button>
+                    <button onclick="setPaginationPage('fluxoReadback', 1); store.update(s => s.readbackFilter = '${f.id}')" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer transition ${state.readbackFilter === f.id ? 'bg-navy-900 text-white' : 'bg-canvas text-slate-600 hover:bg-slate-200/70'}">${f.label}</button>
                   `).join('')}
                 </div>
               </div>
 
-              ${readbackObls.length === 0 ? `
-                <div class="py-10 text-center text-xs text-slate-400">
-                  Nenhuma obrigação em readback.
-                </div>
-              ` : `
+              ${(() => {
+                const rbPage = paginateList(readbackObls, 'fluxoReadback', 5);
+                if (rbPage.total === 0) {
+                  return `<div class="py-10 text-center text-xs text-slate-400">Nenhuma obrigação em readback.</div>`;
+                }
+                return `
                 <div class="space-y-3">
-                  ${readbackObls.map(o => {
+                  ${rbPage.items.map(o => {
                     const isPending = o.readback.state === 'PENDING';
                     return `
                       <div class="rounded-xl border p-4 space-y-2.5 ${isPending ? 'border-semAmber-text/35 bg-semAmber-bg/15' : 'border-semRed-text/35 bg-semRed-bg/15'}">
@@ -1526,7 +1657,9 @@
                     `;
                   }).join('')}
                 </div>
-              `}
+                ${renderPaginationBar(rbPage, 'fluxoReadback', { embedded: true, sizes: [5, 10, 25] })}
+                `;
+              })()}
             </section>
           </div>
         </div>
@@ -1633,14 +1766,16 @@
             <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4 items-start">
               ${PHASES.map(phase => {
                 const colObls = obls.filter(o => o.phase === phase.id);
+                const colKey = `kanban_${phase.id}`;
+                const colPage = paginateList(colObls, colKey, 5);
                 return `
-                  <div class="bg-white rounded-xl border border-borderLight overflow-hidden">
+                  <div class="bg-white rounded-xl border border-borderLight overflow-hidden flex flex-col">
                     <div class="px-4 py-3 border-b border-borderLight bg-canvas/70 flex items-center justify-between">
                       <span class="font-display font-bold text-sm text-navy-900">${phase.label}</span>
-                      <span class="text-xs font-bold text-slate-500 tabular-nums">${colObls.length}</span>
+                      <span class="text-xs font-bold text-slate-500 tabular-nums">${colObls.length.toLocaleString('pt-BR')}</span>
                     </div>
                     <div class="p-3 space-y-2.5 min-h-[220px] bg-canvas/30">
-                      ${colObls.length === 0 ? `<div class="py-10 text-center text-xs text-slate-400">Sem obrigações</div>` : colObls.map(o => `
+                      ${colPage.total === 0 ? `<div class="py-10 text-center text-xs text-slate-400">Sem obrigações</div>` : colPage.items.map(o => `
                         <div onclick="openObligationDrawer('${o.obligationId}')" class="bg-white rounded-lg border ${o.delay?.severity === 'danger' ? 'border-l-2 border-l-semRed-text border-borderLight' : o.delay?.severity === 'warning' ? 'border-l-2 border-l-semAmber-text border-borderLight' : 'border-borderLight'} p-3 hover:border-royal-500/60 transition cursor-pointer space-y-2">
                           <div class="flex items-start justify-between gap-2">
                             <div class="min-w-0">
@@ -1670,50 +1805,57 @@
                         </div>
                       `).join('')}
                     </div>
+                    ${renderPaginationBar(colPage, colKey, { compact: true })}
                   </div>
                 `;
               }).join('')}
             </div>
-          ` : `
-            <div class="bg-white rounded-xl border border-borderLight overflow-x-auto">
-              <table class="w-full text-left border-collapse text-xs">
-                <thead>
-                  <tr class="bg-canvas border-b border-borderLight text-[11px] uppercase tracking-wider text-slate-500">
-                    <th class="py-3 px-4">Obrigação</th>
-                    <th class="py-3 px-3">Fase</th>
-                    <th class="py-3 px-3">Status</th>
-                    <th class="py-3 px-3 text-right">Valor</th>
-                    ${showCol('owner') ? `<th class="py-3 px-3">Responsável</th>` : ''}
-                    ${showCol('planId') ? `<th class="py-3 px-3">Plano</th>` : ''}
-                    ${showCol('direction') ? `<th class="py-3 px-3">Movimentação</th>` : ''}
-                    ${showCol('parties') ? `<th class="py-3 px-3">Pagador → Recebedor</th>` : ''}
-                    ${showCol('references') ? `<th class="py-3 px-3">Contrato</th>` : ''}
-                    ${showCol('dates') ? `<th class="py-3 px-3">Vencimento / Corte</th>` : ''}
-                    ${showCol('scheme') ? `<th class="py-3 px-3">Arranjo</th>` : ''}
-                    ${showCol('delay') ? `<th class="py-3 px-3">Situação</th>` : ''}
-                  </tr>
-                </thead>
-                <tbody class="divide-y divide-borderSubtle">
-                  ${obls.map(o => `
-                    <tr onclick="openObligationDrawer('${o.obligationId}')" class="hover:bg-royal-50/40 transition cursor-pointer">
-                      <td class="py-3 px-4 font-mono font-semibold text-royal-600 whitespace-nowrap">${o.obligationId}</td>
-                      <td class="py-3 px-3 font-medium text-navy-900 whitespace-nowrap">${o.phase}</td>
-                      <td class="py-3 px-3 whitespace-nowrap">${renderStatusBadge(o.status)}</td>
-                      <td class="py-3 px-3 text-right font-display font-bold text-navy-900 tabular-nums whitespace-nowrap">${formatBRL(o.amount.value)}</td>
-                      ${showCol('owner') ? `<td class="py-3 px-3 whitespace-nowrap font-medium text-navy-900">${escapeHtml(labelProduct(o.owner.productId))}</td>` : ''}
-                      ${showCol('planId') ? `<td class="py-3 px-3 font-mono text-slate-600 whitespace-nowrap">${o.planId}</td>` : ''}
-                      ${showCol('direction') ? `<td class="py-3 px-3 whitespace-nowrap">${renderDirectionBadge(o.direction)}</td>` : ''}
-                      ${showCol('parties') ? `<td class="py-3 px-3 whitespace-nowrap font-mono text-[11px] text-slate-600">${o.debtor.partyId} → ${o.creditor.partyId}</td>` : ''}
-                      ${showCol('references') ? `<td class="py-3 px-3 font-mono text-slate-600 whitespace-nowrap">${o.references.businessReference}</td>` : ''}
-                      ${showCol('dates') ? `<td class="py-3 px-3 font-mono text-slate-600 whitespace-nowrap">${formatDateBR(o.dueDate)} <span class="text-slate-400">${o.expireAt.slice(11, 16)}</span></td>` : ''}
-                      ${showCol('scheme') ? `<td class="py-3 px-3 whitespace-nowrap text-slate-600">${o.orders.length ? o.orders.map(x => labelScheme(x.scheme)).join(' → ') : '<span class="text-slate-300">—</span>'}</td>` : ''}
-                      ${showCol('delay') ? `<td class="py-3 px-3 max-w-xs">${o.delay?.isDelayed ? `<span class="text-[11px] font-medium ${o.delay.severity === 'danger' ? 'text-semRed-text' : 'text-semAmber-text'}">+${o.delay.minutesLate}m · ${escapeHtml(o.delay.reason)}</span>` : '<span class="text-slate-400">No prazo</span>'}</td>` : ''}
+          ` : (() => {
+            const tblPage = paginateList(obls, 'esteiraTable', 10);
+            return `
+            <div class="bg-white rounded-xl border border-borderLight overflow-hidden">
+              <div class="overflow-x-auto">
+                <table class="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr class="bg-canvas border-b border-borderLight text-[11px] uppercase tracking-wider text-slate-500">
+                      <th class="py-3 px-4">Obrigação</th>
+                      <th class="py-3 px-3">Fase</th>
+                      <th class="py-3 px-3">Status</th>
+                      <th class="py-3 px-3 text-right">Valor</th>
+                      ${showCol('owner') ? `<th class="py-3 px-3">Responsável</th>` : ''}
+                      ${showCol('planId') ? `<th class="py-3 px-3">Plano</th>` : ''}
+                      ${showCol('direction') ? `<th class="py-3 px-3">Movimentação</th>` : ''}
+                      ${showCol('parties') ? `<th class="py-3 px-3">Pagador → Recebedor</th>` : ''}
+                      ${showCol('references') ? `<th class="py-3 px-3">Contrato</th>` : ''}
+                      ${showCol('dates') ? `<th class="py-3 px-3">Vencimento / Corte</th>` : ''}
+                      ${showCol('scheme') ? `<th class="py-3 px-3">Arranjo</th>` : ''}
+                      ${showCol('delay') ? `<th class="py-3 px-3">Situação</th>` : ''}
                     </tr>
-                  `).join('')}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody class="divide-y divide-borderSubtle">
+                    ${tblPage.total === 0 ? `<tr><td colspan="12" class="py-10 text-center text-xs text-slate-400">Nenhuma obrigação para o filtro atual.</td></tr>` : tblPage.items.map(o => `
+                      <tr onclick="openObligationDrawer('${o.obligationId}')" class="hover:bg-royal-50/40 transition cursor-pointer">
+                        <td class="py-3 px-4 font-mono font-semibold text-royal-600 whitespace-nowrap">${o.obligationId}</td>
+                        <td class="py-3 px-3 font-medium text-navy-900 whitespace-nowrap">${o.phase}</td>
+                        <td class="py-3 px-3 whitespace-nowrap">${renderStatusBadge(o.status)}</td>
+                        <td class="py-3 px-3 text-right font-display font-bold text-navy-900 tabular-nums whitespace-nowrap">${formatBRL(o.amount.value)}</td>
+                        ${showCol('owner') ? `<td class="py-3 px-3 whitespace-nowrap font-medium text-navy-900">${escapeHtml(labelProduct(o.owner.productId))}</td>` : ''}
+                        ${showCol('planId') ? `<td class="py-3 px-3 font-mono text-slate-600 whitespace-nowrap">${o.planId}</td>` : ''}
+                        ${showCol('direction') ? `<td class="py-3 px-3 whitespace-nowrap">${renderDirectionBadge(o.direction)}</td>` : ''}
+                        ${showCol('parties') ? `<td class="py-3 px-3 whitespace-nowrap font-mono text-[11px] text-slate-600">${o.debtor.partyId} → ${o.creditor.partyId}</td>` : ''}
+                        ${showCol('references') ? `<td class="py-3 px-3 font-mono text-slate-600 whitespace-nowrap">${o.references.businessReference}</td>` : ''}
+                        ${showCol('dates') ? `<td class="py-3 px-3 font-mono text-slate-600 whitespace-nowrap">${formatDateBR(o.dueDate)} <span class="text-slate-400">${o.expireAt.slice(11, 16)}</span></td>` : ''}
+                        ${showCol('scheme') ? `<td class="py-3 px-3 whitespace-nowrap text-slate-600">${o.orders.length ? o.orders.map(x => labelScheme(x.scheme)).join(' → ') : '<span class="text-slate-300">—</span>'}</td>` : ''}
+                        ${showCol('delay') ? `<td class="py-3 px-3 max-w-xs">${o.delay?.isDelayed ? `<span class="text-[11px] font-medium ${o.delay.severity === 'danger' ? 'text-semRed-text' : 'text-semAmber-text'}">+${o.delay.minutesLate}m · ${escapeHtml(o.delay.reason)}</span>` : '<span class="text-slate-400">No prazo</span>'}</td>` : ''}
+                      </tr>
+                    `).join('')}
+                  </tbody>
+                </table>
+              </div>
+              ${renderPaginationBar(tblPage, 'esteiraTable', { sizes: [10, 25, 50, 100] })}
             </div>
-          `}
+            `;
+          })()}
         </div>
       `;
     }
@@ -1752,9 +1894,11 @@
               <p class="text-sm font-semibold text-navy-900">Nenhum plano encontrado para os filtros aplicados.</p>
               <button onclick="clearGlobalFilters()" class="px-3 py-1.5 rounded-lg bg-royal-600 text-white text-xs font-semibold cursor-pointer">Limpar filtros</button>
             </div>
-          ` : `
+          ` : (() => {
+            const plPage = paginateList(plans, 'planos', 6);
+            return `
           <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            ${plans.map(p => {
+            ${plPage.items.map(p => {
               const id = p.identification;
               const pol = p.policies;
               const isJsonOpen = state.selectedPlanJsonId === id.planId;
@@ -1815,7 +1959,11 @@
               `;
             }).join('')}
           </div>
-          `}
+          <div class="bg-white rounded-xl border border-borderLight overflow-hidden">
+            ${renderPaginationBar(plPage, 'planos', { sizes: [6, 12, 24, 50] })}
+          </div>
+          `;
+          })()}
         </div>
       `;
     }
@@ -1880,20 +2028,23 @@
           </div>
 
           <!-- Conta Reserva -->
+          ${(() => {
+            const resPage = paginateList(reserve, 'concReserve', 5);
+            return `
           <section class="bg-white rounded-xl border border-borderLight p-5 space-y-3">
             <div class="flex items-center justify-between">
               <h2 class="font-display font-bold text-base text-navy-900">Conta Reserva</h2>
-              <span class="text-xs text-slate-400">${reserve.length} lançamento(s)</span>
+              <span class="text-xs text-slate-400 tabular-nums">${reserve.length.toLocaleString('pt-BR')} lançamento(s)</span>
             </div>
 
             <div class="divide-y divide-borderSubtle">
-              ${reserve.length === 0 ? `
+              ${resPage.total === 0 ? `
                 <div class="py-6 text-center text-xs text-slate-400">
                   ${state.directionFilter === 'CASHOUT'
                     ? 'A Conta Reserva exibe apenas recebimentos.'
                     : 'Nenhuma entrada em Conta Reserva para o filtro atual.'}
                 </div>
-              ` : reserve.map(r => {
+              ` : resPage.items.map(r => {
                 const candidate = openCashIn.find(o => o.amount.value === r.amount) || openCashIn[0];
                 return `
                   <div class="py-3 flex flex-wrap items-center justify-between gap-3">
@@ -1919,17 +2070,23 @@
                 `;
               }).join('')}
             </div>
+            ${renderPaginationBar(resPage, 'concReserve', { embedded: true, sizes: [5, 10, 25, 50] })}
           </section>
+            `;
+          })()}
 
           <!-- Exceções -->
+          ${(() => {
+            const excPage = paginateList(exceptions, 'concExceptions', 5);
+            return `
           <section class="bg-white rounded-xl border border-borderLight p-5 space-y-3">
             <div class="flex items-center justify-between">
               <h2 class="font-display font-bold text-base text-navy-900">Exceções e Bloqueios</h2>
-              <span class="text-xs text-slate-400">${exceptions.length} ocorrência(s)</span>
+              <span class="text-xs text-slate-400 tabular-nums">${exceptions.length.toLocaleString('pt-BR')} ocorrência(s)</span>
             </div>
-            ${exceptions.length === 0 ? `<div class="py-8 text-center text-xs text-slate-400">Nenhuma exceção ativa.</div>` : `
+            ${excPage.total === 0 ? `<div class="py-8 text-center text-xs text-slate-400">Nenhuma exceção ativa.</div>` : `
               <div class="divide-y divide-borderSubtle">
-                ${exceptions.map(o => `
+                ${excPage.items.map(o => `
                   <div onclick="openObligationDrawer('${o.obligationId}')" class="py-3 flex flex-wrap items-center justify-between gap-3 hover:bg-canvas px-2 rounded-lg cursor-pointer">
                     <div class="space-y-0.5">
                       <div class="flex flex-wrap items-center gap-2">
@@ -1946,8 +2103,11 @@
                   </div>
                 `).join('')}
               </div>
+              ${renderPaginationBar(excPage, 'concExceptions', { embedded: true, sizes: [5, 10, 25, 50] })}
             `}
           </section>
+            `;
+          })()}
         </div>
       `;
     }
@@ -2487,14 +2647,17 @@
           </div>
 
           <!-- Histórico de Execuções -->
+          ${(() => {
+            const sbxPage = paginateList(logs, 'sandboxLogs', 5);
+            return `
           <div class="bg-white rounded-xl p-5 border border-borderLight space-y-3">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <h2 class="font-display text-base font-bold text-navy-900">Histórico de Execuções</h2>
-              <span class="text-xs text-slate-400">${logs.length} execução(ões)</span>
+              <span class="text-xs text-slate-400 tabular-nums">${logs.length.toLocaleString('pt-BR')} execução(ões)</span>
             </div>
-            ${logs.length === 0 ? `<div class="py-6 text-center text-xs text-slate-400">Nenhuma execução registrada.</div>` : `
+            ${sbxPage.total === 0 ? `<div class="py-6 text-center text-xs text-slate-400">Nenhuma execução registrada.</div>` : `
               <div class="divide-y divide-borderSubtle text-xs">
-                ${logs.slice(0, 10).map(log => `
+                ${sbxPage.items.map(log => `
                   <div class="py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                     <div class="flex flex-wrap items-center gap-2">
                       <span class="font-mono text-[11px] text-slate-400 tabular-nums">${log.time}</span>
@@ -2510,8 +2673,11 @@
                   </div>
                 `).join('')}
               </div>
+              ${renderPaginationBar(sbxPage, 'sandboxLogs', { embedded: true, sizes: [5, 10, 25, 50] })}
             `}
           </div>
+            `;
+          })()}
         </div>
       `;
     }
