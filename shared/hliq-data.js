@@ -1,5 +1,5 @@
 /* HLIQ Shared State, Catalog & Seed Data (HLIQ Platform + HLIQ IA) */
-    const STORAGE_KEY = 'hliq_spa_v12_jan2027';
+    const STORAGE_KEY = 'hliq_spa_v13_agents';
     const HLIQ_SYNC_META_KEY = 'hliq_ia_last_sync';
 
     const EVENT_CATALOG = {
@@ -1428,7 +1428,8 @@
           flowStage: 'JANELA_AGENDAMENTO',
           status: 'SCHEDULED_WINDOW',
           readback: { state: 'NONE', type: null, requestedEvent: null, requestedAt: null, message: '' },
-          delay: { isDelayed: true, severity: 'warning', reason: 'Retida na janela de 15/01/2027 aguardando liberação operacional', minutesLate: 25, affectedScheme: 'PIX' },
+          delay: { isDelayed: true, severity: 'warning', reason: 'Contrato portado (Financiamento Rodas) — retido na janela de 15/01/2027 para cancelamento', minutesLate: 25, affectedScheme: 'PIX' },
+          portabilityFlag: true,
           orders: [],
           events: [
             { ts: '14:15:00', name: 'OBLIGATION_REGISTERED', detail: 'Desembolso Rodas / Veículos registrado para 15/01/2027' },

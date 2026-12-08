@@ -1,0 +1,1278 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HLIQ IA — Gestão de Agentes</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            bv: {
+              blue: '#0028D4',
+              blueDark: '#001EA6',
+              navy: '#0B1F52',
+              cyan: '#00C4B4',
+              cyanSoft: '#E6FAF8',
+              ice: '#F6F8FC',
+              soft: '#EEF3FF',
+              border: '#E4EAF3',
+            },
+            semGreen: { bg: '#E9F7F1', text: '#12805C' },
+            semAmber: { bg: '#FEF6E7', text: '#B45309' },
+            semRed: { bg: '#FDF0F0', text: '#C43232' },
+          },
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            display: ['Plus Jakarta Sans', 'Inter', 'system-ui', 'sans-serif'],
+            mono: ['JetBrains Mono', 'ui-monospace', 'monospace'],
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    * { box-sizing: border-box; }
+    html, body { min-height: 100%; margin: 0; background: #F6F8FC; color: #0B1F52; }
+    .tabular-nums { font-variant-numeric: tabular-nums; }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #D5DFEE; border-radius: 999px; }
+    @keyframes fadeUp {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .animate-fade-up { animation: fadeUp 0.18s ease-out both; }
+  </style>
+</head>
+<body class="font-sans antialiased text-bv-navy bg-bv-ice">
+  <div id="agents-app" class="min-h-screen flex flex-col"></div>
+  <div id="modal-root"></div>
+  <div id="toast-root" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <script src="../shared/hliq-data.js"></script>
+  <script>
+    /* =========================================================================
+       1. ESTADO DOS AGENTES, APROVAÇÕES E EXECUÇÕES + SYNC COM O HLIQ
+       ========================================================================= */
+    const AGENTS_STORE_KEY = 'hliq_ia_agents_v1';
+
+    const ACTION_TYPES = {
+      CANCEL_OBLIGATIONS: { label: 'Cancelar obrigações elegíveis', short: 'Cancelar obrigação' },
+      NOTIFY_PRODUCT: { label: 'Notificar time / cliente', short: 'Enviar notificação' },
+      MATCH_RESERVE: { label: 'Identificar e vincular Conta Reserva', short: 'Vincular Conta Reserva' },
+      RESOLVE_READBACK: { label: 'Aprovar / escalonar Readback', short: 'Liberar Readback' },
+    };
+
+    const TRIGGER_TYPES = {
+      EVENT: 'Evento',
+      SCHEDULE: 'Agendamento',
+      MANUAL: 'Manual',
+    };
+
+    const AGENT_TEMPLATES = [
+      {
+        id: 'tpl-cancel',
+        label: 'Cancelamento automático',
+        name: 'Cancelamento automático — Contratos Portados',
+        productId: 'VEICULOS',
+        segment: 'Varejo',
+        triggerType: 'EVENT',
+        triggerDetail: 'Contrato portado',
+        actionType: 'CANCEL_OBLIGATIONS',
+        governance: 'AUTO',
+        ruleText: 'Monitora obrigações de financiamento em aberto sinalizadas como portadas e cancela automaticamente antes do disparo no arranjo.',
+        pipeline: ['Leitura Rodas', 'Contrato portado', 'Cancelar obrigação'],
+      },
+      {
+        id: 'tpl-notify',
+        label: 'Notificação de produto',
+        name: 'Notificação de recursos — Mesa CIB',
+        productId: 'DERIVATIVOS',
+        segment: 'Atacado',
+        triggerType: 'EVENT',
+        triggerDetail: 'Liquidação ou ajuste NDF',
+        actionType: 'NOTIFY_PRODUCT',
+        governance: 'AUTO',
+        ruleText: 'Consolida status, contraparte, valor e arranjo das movimentações de Derivativos e dispara notificação estruturada para a mesa CIB e cliente.',
+        pipeline: ['Leitura Derivativos', 'Status + contexto', 'Notificar CIB'],
+      },
+      {
+        id: 'tpl-reserve',
+        label: 'Identificação Conta Reserva',
+        name: 'Identificação de Conta Reserva — Sem vínculo',
+        productId: 'ALL',
+        segment: 'Todos',
+        triggerType: 'SCHEDULE',
+        triggerDetail: 'A cada 15 min',
+        actionType: 'MATCH_RESERVE',
+        governance: 'APPROVAL',
+        ruleText: 'Cruza entradas sem vínculo da Conta Reserva contra obrigações de Recebimento em aberto por valor, pagador e arranjo, propondo shortlist para aprovação.',
+        pipeline: ['Leitura Reserva', 'Cruzamento sinais', 'Shortlist aprovação'],
+      },
+      {
+        id: 'tpl-readback',
+        label: 'Escalonamento de Readback',
+        name: 'Escalonamento de Readback pré-corte',
+        productId: 'CAPITAL-GIRO',
+        segment: 'Atacado',
+        triggerType: 'SCHEDULE',
+        triggerDetail: '16:00 dias úteis',
+        actionType: 'RESOLVE_READBACK',
+        governance: 'APPROVAL',
+        ruleText: 'Verifica obrigações com readback de alçada pendente antes do horário de corte (17:00) e propõe liberação para evitar reprogramação.',
+        pipeline: ['Leitura Clearing', 'Alçada pré-corte', 'Propor liberação'],
+      },
+    ];
+
+    function createInitialAgentsStore() {
+      return {
+        activeTab: 'agents', // 'agents' | 'approvals' | 'runs'
+        segmentFilter: 'Todos',
+        statusFilter: 'ALL', // 'ALL' | 'ACTIVE' | 'PAUSED'
+        approvalFilter: 'PENDING', // 'PENDING' | 'HISTORY'
+        searchQuery: '',
+        expandedRunId: null,
+        agents: [
+          {
+            id: 'agt-rodas-portados',
+            name: 'Cancelamento automático — Financiamento Rodas (Contratos Portados)',
+            productId: 'VEICULOS',
+            segment: 'Varejo',
+            triggerType: 'EVENT',
+            triggerDetail: 'Contrato portado',
+            actionType: 'CANCEL_OBLIGATIONS',
+            governance: 'AUTO',
+            active: true,
+            ruleText: 'Identifica desembolsos de Financiamento Rodas sinalizados por portabilidade ainda não liquidados e executa cancelamento automático antes do envio ao arranjo.',
+            pipeline: ['Parsing Rodas', 'Sinal portabilidade', 'Cancelar obrigação'],
+            lastRunAt: 'Hoje · 14:15',
+            lastRunSummary: 'Monitoramento ativo (1 elegível)',
+            runsCount: 14,
+          },
+          {
+            id: 'agt-cib-derivativos',
+            name: 'Notificação de recursos — Clientes CIB (Derivativos)',
+            productId: 'DERIVATIVOS',
+            segment: 'Atacado',
+            triggerType: 'EVENT',
+            triggerDetail: 'Liquidação / Ajuste NDF',
+            actionType: 'NOTIFY_PRODUCT',
+            governance: 'AUTO',
+            active: true,
+            ruleText: 'Extrai status, contraparte, valor e arranjo (TED / STR) das liquidações de Derivativos CIB e dispara aviso estruturado de disponibilidade de recursos.',
+            pipeline: ['Parsing Derivativos', 'Status + contexto', 'Notificar CIB'],
+            lastRunAt: 'Hoje · 11:37',
+            lastRunSummary: '1 notificação enviada (NDF-USD-2026-615)',
+            runsCount: 9,
+          },
+          {
+            id: 'agt-conta-reserva',
+            name: 'Identificação de Conta Reserva — Recebimentos sem vínculo',
+            productId: 'ALL',
+            segment: 'Todos',
+            triggerType: 'SCHEDULE',
+            triggerDetail: 'A cada 15 min',
+            actionType: 'MATCH_RESERVE',
+            governance: 'APPROVAL',
+            active: true,
+            ruleText: 'Cruza entradas sem identificação na Conta Reserva contra obrigações de Recebimento em aberto (valor, pagador, segmento e arranjo) e submete shortlist para aprovação.',
+            pipeline: ['Parsing Reserva', 'Score de aderência', 'Fila de aprovação'],
+            lastRunAt: 'Hoje · 13:45',
+            lastRunSummary: 'Aguardando próximo ciclo',
+            runsCount: 22,
+          },
+          {
+            id: 'agt-giro-readback',
+            name: 'Escalonamento de Readback pré-corte — Capital de Giro',
+            productId: 'CAPITAL-GIRO',
+            segment: 'Atacado',
+            triggerType: 'SCHEDULE',
+            triggerDetail: '16:00 dias úteis',
+            actionType: 'RESOLVE_READBACK',
+            governance: 'APPROVAL',
+            active: true,
+            ruleText: 'Monitora obrigações de Capital de Giro com readback de alçada pendente próximo ao corte de 17:00 e propõe aprovação para liquidação via TED / STR.',
+            pipeline: ['Parsing Clearing', 'Alçada < 17:00', 'Propor liberação'],
+            lastRunAt: 'Hoje · 12:30',
+            lastRunSummary: '2 alçadas em observação',
+            runsCount: 6,
+          },
+        ],
+        approvals: [],
+        runs: [
+          {
+            id: 'run-init-02',
+            agentId: 'agt-cib-derivativos',
+            agentName: 'Notificação de recursos — Clientes CIB (Derivativos)',
+            productLabel: 'Derivativos',
+            governance: 'AUTO',
+            ts: '11:37:05',
+            date: '14/01/2027',
+            status: 'COMPLETED',
+            summary: '1 notificação disparada para Mesa CIB (NDF-USD-2026-615 · R$ 1.850.000,00).',
+            affectedCount: 1,
+            steps: [
+              { title: '1. Parsing', detail: 'Lida 1 obrigação de Derivativos no período (OBL-01JCVY6K2D01DV22).' },
+              { title: '2. Avaliação', detail: 'Condição atendida: ajuste NDF liquidado via TED / STR.' },
+              { title: '3. Notificação', detail: 'Aviso enviado para Mesa CIB & Cliente (CONTRAPARTE-FX-GLOBAL) — R$ 1.850.000,00 efetivado.' },
+            ],
+            notificationPreview: 'CIB Derivativos · Ajuste NDF-USD-2026-615 (OBL-01JCVY6K2D01DV22) liquidado via TED / STR no valor de R$ 1.850.000,00.',
+          },
+          {
+            id: 'run-init-01',
+            agentId: 'agt-rodas-portados',
+            agentName: 'Cancelamento automático — Financiamento Rodas (Contratos Portados)',
+            productLabel: 'Rodas / Veículos',
+            governance: 'AUTO',
+            ts: '09:32:10',
+            date: '14/01/2027',
+            status: 'NO_ACTION',
+            summary: 'Nenhum contrato portado elegível nesta verificação.',
+            affectedCount: 0,
+            steps: [
+              { title: '1. Parsing', detail: 'Verificadas 3 obrigações de Rodas / Veículos.' },
+              { title: '2. Avaliação', detail: '0 obrigações com sinalização de portabilidade em aberto.' },
+              { title: '3. Ação', detail: 'Nenhuma alteração necessária.' },
+            ],
+          },
+        ],
+      };
+    }
+
+    function loadAgentsStore() {
+      try {
+        const raw = localStorage.getItem(AGENTS_STORE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && Array.isArray(parsed.agents)) {
+            return Object.assign(createInitialAgentsStore(), parsed);
+          }
+        }
+      } catch {}
+      return createInitialAgentsStore();
+    }
+
+    let appStore = loadAgentsStore();
+    let hliqState = loadHliqState();
+    let runningState = null; // { agentId, step: 1|2|3 }
+
+    function saveAgentsStore() {
+      try {
+        localStorage.setItem(AGENTS_STORE_KEY, JSON.stringify(appStore));
+      } catch {}
+    }
+
+    function commitHliq(mutator, syncNote) {
+      hliqState = loadHliqState();
+      mutator(hliqState);
+      saveHliqState(hliqState, syncNote);
+      return hliqState;
+    }
+
+    function pushHliqEvent(state, obl, eventName, detail) {
+      const ts = nowTimeStr();
+      obl.events.unshift({ ts, name: eventName, detail });
+      state.eventBus.unshift({
+        id: 'EVT-' + Math.floor(200 + Math.random() * 799),
+        ts,
+        name: eventName,
+        obligationId: obl.obligationId,
+        owner: obl.owner.productId,
+        detail,
+      });
+      if (state.eventBus.length > 40) state.eventBus.length = 40;
+    }
+
+    function showToast(message, tone = 'info') {
+      const root = document.getElementById('toast-root');
+      if (!root) return;
+      const border = tone === 'success' ? 'border-l-semGreen-text'
+        : tone === 'warning' ? 'border-l-semAmber-text'
+        : tone === 'danger' ? 'border-l-semRed-text'
+        : 'border-l-bv-cyan';
+      const el = document.createElement('div');
+      el.className = `pointer-events-auto animate-fade-up bg-bv-navy text-white border-l-4 ${border} px-4 py-3 rounded-xl shadow-lg text-xs font-medium max-w-sm`;
+      el.textContent = message;
+      root.appendChild(el);
+      setTimeout(() => el.remove(), 3800);
+    }
+
+    function productDisplay(productId) {
+      return productId === 'ALL' ? 'Todos os produtos' : labelProduct(productId);
+    }
+
+    function segmentForProduct(productId) {
+      if (productId === 'ALL') return 'Todos';
+      const plan = (hliqState.plans || []).find(p => p.identification.owner.productId === productId);
+      return plan ? plan.segment : 'Varejo';
+    }
+
+    /* =========================================================================
+       2. MOTOR DE EXECUÇÃO DE AGENTES (PARSING -> REGRA -> AÇÃO / APROVAÇÃO)
+       ========================================================================= */
+    function evaluateAgentAgainstHliq(agent, state) {
+      const obls = state.obligations || [];
+      const scopedObls = agent.productId === 'ALL'
+        ? obls
+        : obls.filter(o => o.owner.productId === agent.productId);
+
+      // 1. Cancelamento automático (ex.: Rodas contratos portados ou produto específico)
+      if (agent.actionType === 'CANCEL_OBLIGATIONS') {
+        const openObls = scopedObls.filter(o => o.status !== 'SETTLED' && o.status !== 'CANCELLED');
+        const mentionsPorted = /portad|portabil/i.test(`${agent.name} ${agent.ruleText} ${agent.triggerDetail}`);
+        let matched = openObls;
+        if (mentionsPorted) {
+          const ported = openObls.filter(o =>
+            o.portabilityFlag || /portad/i.test(o.delay?.reason || '') || o.status === 'SCHEDULED_WINDOW'
+          );
+          matched = ported;
+        }
+        return {
+          scannedCount: scopedObls.length,
+          scanNote: `Lidas ${scopedObls.length} obrigação(ões) de ${productDisplay(agent.productId)}.`,
+          evalNote: matched.length
+            ? `${matched.length} obrigação(ões) elegível(is) ao critério de cancelamento.`
+            : 'Nenhuma obrigação em aberto atendeu ao critério configurado.',
+          items: matched.map(o => ({
+            obligationId: o.obligationId,
+            product: labelProduct(o.owner.productId),
+            direction: o.direction,
+            dueDate: formatDateBR(o.dueDate),
+            detail: o.delay?.reason || STATUS_META[o.status]?.label || o.status,
+            amount: o.amount.value,
+          })),
+          payload: { obligationIds: matched.map(o => o.obligationId) },
+        };
+      }
+
+      // 2. Notificação estruturada de produto / cliente (ex.: CIB Derivativos)
+      if (agent.actionType === 'NOTIFY_PRODUCT') {
+        const matched = scopedObls.slice(0, 5);
+        const total = matched.reduce((s, o) => s + o.amount.value, 0);
+        const previewLines = matched.map(o => {
+          const scheme = o.orders.length ? labelScheme(o.orders[o.orders.length - 1].scheme) : 'Arranjo do plano';
+          return `${labelProduct(o.owner.productId)} · ${o.references.businessReference} (${o.obligationId}) · ${STATUS_META[o.status]?.label || o.status} · ${formatBRL(o.amount.value)} via ${scheme}`;
+        });
+        return {
+          scannedCount: scopedObls.length,
+          scanNote: `Lidas ${scopedObls.length} obrigação(ões) de ${productDisplay(agent.productId)}.`,
+          evalNote: matched.length
+            ? `${matched.length} movimentação(ões) consolidada(s) para notificação (${formatBRL(total)}).`
+            : 'Nenhuma movimentação encontrada para notificação.',
+          items: matched.map(o => ({
+            obligationId: o.obligationId,
+            product: labelProduct(o.owner.productId),
+            direction: o.direction,
+            dueDate: formatDateBR(o.dueDate),
+            detail: `${o.references.businessReference} · ${STATUS_META[o.status]?.label || o.status}`,
+            amount: o.amount.value,
+          })),
+          notificationPreview: previewLines.join(' | '),
+          payload: { obligationIds: matched.map(o => o.obligationId) },
+        };
+      }
+
+      // 3. Identificação inteligente de Conta Reserva (Shortlist)
+      if (agent.actionType === 'MATCH_RESERVE') {
+        const entries = (state.reserveEntries || []).filter(r => r.status === 'UNIDENTIFIED');
+        const openCashIn = obls.filter(o => o.direction === 'CASHIN' && o.status !== 'SETTLED' && o.status !== 'CANCELLED');
+        const pairs = [];
+        entries.forEach(entry => {
+          const ranked = openCashIn.map(o => {
+            let score = 0;
+            const signals = [];
+            if (Math.abs(o.amount.value - entry.amount) < 0.01) { score += 60; signals.push('Valor exato'); }
+            if (o.debtor.partyId === entry.originParty) { score += 25; signals.push('Pagador idêntico'); }
+            if (o.segment === entry.segment) { score += 10; signals.push(entry.segment); }
+            const plan = state.plans.find(pl => pl.identification.planId === o.planId);
+            if (plan && plan.routing.allowedScheme.includes(entry.scheme)) { score += 5; signals.push(labelScheme(entry.scheme)); }
+            return { obl: o, score: Math.min(99, score), signals };
+          }).sort((a, b) => b.score - a.score);
+          if (ranked[0] && ranked[0].score >= 50) {
+            pairs.push({ entry, best: ranked[0] });
+          }
+        });
+        return {
+          scannedCount: entries.length,
+          scanNote: `Analisadas ${entries.length} entrada(s) sem vínculo na Conta Reserva.`,
+          evalNote: pairs.length
+            ? `${pairs.length} correspondência(s) de alta aderência identificada(s) na shortlist.`
+            : 'Todas as entradas da Conta Reserva já estão vinculadas.',
+          items: pairs.map(p => ({
+            obligationId: p.best.obl.obligationId,
+            product: `${p.entry.entryId} → ${labelProduct(p.best.obl.owner.productId)}`,
+            direction: 'CASHIN',
+            dueDate: formatDateBR(p.best.obl.dueDate),
+            detail: `${p.best.score}% aderência · ${p.best.signals.slice(0, 2).join(', ')}`,
+            amount: p.entry.amount,
+          })),
+          payload: {
+            pairs: pairs.map(p => ({ entryId: p.entry.entryId, obligationId: p.best.obl.obligationId })),
+          },
+        };
+      }
+
+      // 4. Escalonamento / Aprovação de Readback
+      const pendingRb = scopedObls.filter(o => o.readback?.state === 'PENDING');
+      return {
+        scannedCount: scopedObls.length,
+        scanNote: `Inspecionadas ${scopedObls.length} obrigação(ões) de ${productDisplay(agent.productId)}.`,
+        evalNote: pendingRb.length
+          ? `${pendingRb.length} obrigação(ões) com readback pendente próxima(s) do corte.`
+          : 'Nenhum readback pendente para este escopo.',
+        items: pendingRb.map(o => ({
+          obligationId: o.obligationId,
+          product: labelProduct(o.owner.productId),
+          direction: o.direction,
+          dueDate: formatDateBR(o.dueDate),
+          detail: o.readback.type === 'PLAN_CONFIRMATION' ? 'Readback do Plano' : 'Readback de Alçada',
+          amount: o.amount.value,
+        })),
+        payload: { obligationIds: pendingRb.map(o => o.obligationId) },
+      };
+    }
+
+    function applyActionToHliq(agent, evaluation) {
+      let appliedCount = 0;
+      let actionSummary = '';
+
+      if (agent.actionType === 'CANCEL_OBLIGATIONS') {
+        const ids = evaluation.payload.obligationIds || [];
+        commitHliq((s) => {
+          ids.forEach(id => {
+            const obl = s.obligations.find(o => o.obligationId === id);
+            if (!obl || obl.status === 'SETTLED' || obl.status === 'CANCELLED') return;
+            obl.phase = 'Fails';
+            obl.flowStage = 'DESFECHO';
+            obl.status = 'CANCELLED';
+            obl.readback = { state: 'NONE', type: null, requestedEvent: null, requestedAt: null, message: '' };
+            obl.delay = { isDelayed: false, severity: 'none', reason: '', minutesLate: 0, affectedScheme: null };
+            pushHliqEvent(s, obl, 'OBLIGATION_CANCELLED', `[Agente IA] ${agent.name}`);
+            appliedCount += 1;
+          });
+        }, `${agent.name}: ${appliedCount} obrigação(ões) cancelada(s)`);
+        actionSummary = `${appliedCount} obrigação(ões) cancelada(s) automaticamente.`;
+      } else if (agent.actionType === 'NOTIFY_PRODUCT') {
+        const ids = evaluation.payload.obligationIds || [];
+        commitHliq((s) => {
+          ids.forEach(id => {
+            const obl = s.obligations.find(o => o.obligationId === id);
+            if (!obl) return;
+            pushHliqEvent(s, obl, 'OBLIGATION_CONFIRMED', `[Agente IA] Notificação disparada — ${agent.name}`);
+            appliedCount += 1;
+          });
+        }, `${agent.name}: ${appliedCount} notificação(ões) disparada(s)`);
+        actionSummary = `${appliedCount} notificação(ões) estruturada(s) disparada(s).`;
+      } else if (agent.actionType === 'MATCH_RESERVE') {
+        const pairs = evaluation.payload.pairs || [];
+        commitHliq((s) => {
+          pairs.forEach(({ entryId, obligationId }) => {
+            const entry = s.reserveEntries.find(e => e.entryId === entryId);
+            const obl = s.obligations.find(o => o.obligationId === obligationId);
+            if (!entry || !obl || entry.status === 'MATCHED') return;
+            entry.status = 'MATCHED';
+            entry.matchedObligationId = obl.obligationId;
+            obl.phase = 'Settlement';
+            obl.flowStage = 'DESFECHO';
+            obl.status = 'SETTLED';
+            obl.delay = { isDelayed: false, severity: 'none', reason: '', minutesLate: 0, affectedScheme: null };
+            obl.orders.push({
+              attempt: obl.orders.length + 1,
+              scheme: entry.scheme,
+              sentAt: nowTimeStr(),
+              status: 'PAYMENT_RECEIVED',
+              detail: `[Agente IA] Recebimento identificado da Conta Reserva (${entry.entryId})`,
+            });
+            pushHliqEvent(s, obl, 'PAYMENT_MATCHED', `[Agente IA] Entrada ${entry.entryId} vinculada à obrigação ${obl.obligationId}`);
+            pushHliqEvent(s, obl, 'OBLIGATION_SETTLED', `[Agente IA] ${agent.name}`);
+            appliedCount += 1;
+          });
+        }, `${agent.name}: ${appliedCount} entrada(s) da Conta Reserva vinculada(s)`);
+        actionSummary = `${appliedCount} vínculo(s) da Conta Reserva confirmado(s) e liquidado(s).`;
+      } else if (agent.actionType === 'RESOLVE_READBACK') {
+        const ids = evaluation.payload.obligationIds || [];
+        commitHliq((s) => {
+          ids.forEach(id => {
+            const obl = s.obligations.find(o => o.obligationId === id);
+            if (!obl || obl.readback?.state !== 'PENDING') return;
+            if (obl.readback.type === 'PLAN_CONFIRMATION') {
+              obl.readback = { state: 'NONE', type: null, requestedEvent: null, requestedAt: null, message: `Confirmada via ${agent.name}.` };
+              obl.phase = 'Clearing';
+              obl.flowStage = 'JANELA_AGENDAMENTO';
+              obl.status = 'SCHEDULED_WINDOW';
+              obl.delay = { isDelayed: false, severity: 'none', reason: '', minutesLate: 0, affectedScheme: null };
+              pushHliqEvent(s, obl, 'OBLIGATION_CONFIRMED', `[Agente IA] ${agent.name}`);
+            } else {
+              const plan = s.plans.find(p => p.identification.planId === obl.planId);
+              const scheme = plan ? plan.routing.allowedScheme[0] : 'STR';
+              obl.readback = { state: 'NONE', type: null, requestedEvent: null, requestedAt: null, message: `Alçada liberada via ${agent.name}.` };
+              obl.phase = 'Settlement';
+              obl.flowStage = 'EXECUCAO_PAYMENTS';
+              obl.status = 'SETTLEMENT_REQUESTED';
+              obl.delay = { isDelayed: false, severity: 'none', reason: '', minutesLate: 0, affectedScheme: null };
+              obl.orders.push({
+                attempt: obl.orders.length + 1,
+                scheme,
+                sentAt: nowTimeStr(),
+                status: 'SETTLEMENT_REQUESTED',
+                detail: `[Agente IA] Enviada para liquidação via ${labelScheme(scheme)}`,
+              });
+              pushHliqEvent(s, obl, 'APPROVAL_GRANTED', `[Agente IA] ${agent.name}`);
+              pushHliqEvent(s, obl, 'SETTLE_OBLIGATION', `[Agente IA] Enviada via ${labelScheme(scheme)}`);
+            }
+            appliedCount += 1;
+          });
+        }, `${agent.name}: ${appliedCount} readback(s) liberado(s)`);
+        actionSummary = `${appliedCount} obrigação(ões) com readback liberado.`;
+      }
+
+      return { appliedCount, actionSummary };
+    }
+
+    async function runAgent(agentId) {
+      if (runningState) return;
+      const agent = appStore.agents.find(a => a.id === agentId);
+      if (!agent || !agent.active) return;
+
+      hliqState = loadHliqState();
+
+      // Animação limpa passo a passo (Parsing -> Regra -> Ação)
+      runningState = { agentId, step: 1 };
+      render();
+      await new Promise(r => setTimeout(r, 340));
+
+      const evaluation = evaluateAgentAgainstHliq(agent, hliqState);
+      runningState = { agentId, step: 2 };
+      render();
+      await new Promise(r => setTimeout(r, 380));
+
+      runningState = { agentId, step: 3 };
+      render();
+      await new Promise(r => setTimeout(r, 340));
+
+      const ts = nowTimeStr();
+      const shortTs = ts.slice(0, 5);
+      const runId = 'run-' + Math.random().toString(36).slice(2, 9);
+      let runRecord;
+
+      if (evaluation.items.length === 0) {
+        runRecord = {
+          id: runId,
+          agentId: agent.id,
+          agentName: agent.name,
+          productLabel: productDisplay(agent.productId),
+          governance: agent.governance,
+          ts,
+          date: '14/01/2027',
+          status: 'NO_ACTION',
+          summary: evaluation.evalNote,
+          affectedCount: 0,
+          steps: [
+            { title: '1. Parsing', detail: evaluation.scanNote },
+            { title: '2. Avaliação', detail: evaluation.evalNote },
+            { title: '3. Ação', detail: 'Nenhuma ação executada.' },
+          ],
+        };
+        agent.lastRunSummary = 'Sem itens elegíveis';
+        showToast(`${agent.name}: nenhum item elegível no momento.`, 'info');
+      } else if (agent.governance === 'APPROVAL') {
+        const totalAmount = evaluation.items.reduce((s, it) => s + it.amount, 0);
+        const approvalId = 'apr-' + Math.random().toString(36).slice(2, 9);
+        appStore.approvals.unshift({
+          id: approvalId,
+          agentId: agent.id,
+          agentName: agent.name,
+          productId: agent.productId,
+          productLabel: productDisplay(agent.productId),
+          actionType: agent.actionType,
+          createdAt: shortTs,
+          status: 'PENDING',
+          rationale: evaluation.evalNote,
+          totalAmount,
+          items: evaluation.items,
+          payload: evaluation.payload,
+          notificationPreview: evaluation.notificationPreview || null,
+        });
+        runRecord = {
+          id: runId,
+          agentId: agent.id,
+          agentName: agent.name,
+          productLabel: productDisplay(agent.productId),
+          governance: agent.governance,
+          ts,
+          date: '14/01/2027',
+          status: 'AWAITING_APPROVAL',
+          summary: `${evaluation.items.length} item(ns) enviado(s) para aprovação humana (${formatBRL(totalAmount)}).`,
+          affectedCount: evaluation.items.length,
+          steps: [
+            { title: '1. Parsing', detail: evaluation.scanNote },
+            { title: '2. Avaliação', detail: evaluation.evalNote },
+            { title: '3. Aprovação', detail: `Proposta ${approvalId} encaminhada para a fila de Aprovações.` },
+          ],
+          notificationPreview: evaluation.notificationPreview || null,
+        };
+        agent.lastRunSummary = `${evaluation.items.length} item(ns) em aprovação`;
+        showToast(`Proposta enviada para a aba Aprovações (${evaluation.items.length} item(ns)).`, 'warning');
+      } else {
+        const res = applyActionToHliq(agent, evaluation);
+        runRecord = {
+          id: runId,
+          agentId: agent.id,
+          agentName: agent.name,
+          productLabel: productDisplay(agent.productId),
+          governance: agent.governance,
+          ts,
+          date: '14/01/2027',
+          status: 'COMPLETED',
+          summary: res.actionSummary,
+          affectedCount: res.appliedCount,
+          steps: [
+            { title: '1. Parsing', detail: evaluation.scanNote },
+            { title: '2. Avaliação', detail: evaluation.evalNote },
+            { title: '3. Execução', detail: res.actionSummary },
+          ],
+          notificationPreview: evaluation.notificationPreview || null,
+        };
+        agent.lastRunSummary = res.actionSummary;
+        showToast(`${agent.name}: ${res.actionSummary}`, 'success');
+      }
+
+      agent.lastRunAt = `Agora · ${shortTs}`;
+      agent.runsCount = (agent.runsCount || 0) + 1;
+      appStore.runs.unshift(runRecord);
+      if (appStore.runs.length > 40) appStore.runs.length = 40;
+      appStore.expandedRunId = runRecord.id;
+      runningState = null;
+      saveAgentsStore();
+      render();
+    }
+
+    function approveProposal(approvalId) {
+      const apr = appStore.approvals.find(a => a.id === approvalId);
+      if (!apr || apr.status !== 'PENDING') return;
+      const agent = appStore.agents.find(a => a.id === apr.agentId) || {
+        name: apr.agentName,
+        actionType: apr.actionType,
+        productId: apr.productId,
+      };
+      const res = applyActionToHliq(agent, { payload: apr.payload, items: apr.items });
+      apr.status = 'APPROVED';
+      apr.resolvedAt = nowTimeStr().slice(0, 5);
+      apr.resultSummary = res.actionSummary;
+
+      const runRecord = {
+        id: 'run-' + Math.random().toString(36).slice(2, 9),
+        agentId: apr.agentId,
+        agentName: apr.agentName,
+        productLabel: apr.productLabel,
+        governance: 'APPROVAL',
+        ts: nowTimeStr(),
+        date: '14/01/2027',
+        status: 'COMPLETED',
+        summary: `Aprovado pelo operador: ${res.actionSummary}`,
+        affectedCount: res.appliedCount,
+        steps: [
+          { title: '1. Revisão', detail: `Proposta ${apr.id} aprovada pelo operador.` },
+          { title: '2. Execução', detail: res.actionSummary },
+        ],
+      };
+      appStore.runs.unshift(runRecord);
+      const ag = appStore.agents.find(a => a.id === apr.agentId);
+      if (ag) {
+        ag.lastRunAt = `Agora · ${apr.resolvedAt}`;
+        ag.lastRunSummary = res.actionSummary;
+      }
+      saveAgentsStore();
+      showToast(res.actionSummary, 'success');
+      render();
+    }
+
+    function rejectProposal(approvalId) {
+      const apr = appStore.approvals.find(a => a.id === approvalId);
+      if (!apr || apr.status !== 'PENDING') return;
+      apr.status = 'DISMISSED';
+      apr.resolvedAt = nowTimeStr().slice(0, 5);
+      saveAgentsStore();
+      showToast('Proposta descartada.', 'info');
+      render();
+    }
+
+    function toggleAgentActive(agentId) {
+      const ag = appStore.agents.find(a => a.id === agentId);
+      if (!ag) return;
+      ag.active = !ag.active;
+      saveAgentsStore();
+      render();
+    }
+
+    /* =========================================================================
+       3. MODAL DE CRIAÇÃO E CONFIGURAÇÃO DE AGENTES
+       ========================================================================= */
+    function closeModal() {
+      document.getElementById('modal-root').innerHTML = '';
+    }
+
+    function applyTemplateToForm(tplId) {
+      const tpl = AGENT_TEMPLATES.find(t => t.id === tplId);
+      if (!tpl) return;
+      const set = (id, val) => { const el = document.getElementById(id); if (el) el.value = val; };
+      set('agt-name', tpl.name);
+      set('agt-product', tpl.productId);
+      set('agt-trigger-type', tpl.triggerType);
+      set('agt-trigger-detail', tpl.triggerDetail);
+      set('agt-action-type', tpl.actionType);
+      set('agt-governance', tpl.governance);
+      set('agt-rule', tpl.ruleText);
+      updatePipelinePreview();
+    }
+
+    function updatePipelinePreview() {
+      const prod = document.getElementById('agt-product')?.value || 'ALL';
+      const trig = document.getElementById('agt-trigger-detail')?.value?.trim() || 'Regra do produto';
+      const act = document.getElementById('agt-action-type')?.value || 'NOTIFY_PRODUCT';
+      const gov = document.getElementById('agt-governance')?.value || 'AUTO';
+
+      const s1 = document.getElementById('prev-step-1');
+      const s2 = document.getElementById('prev-step-2');
+      const s3 = document.getElementById('prev-step-3');
+      if (s1) s1.textContent = `Parsing ${prod === 'ALL' ? 'Geral' : labelProduct(prod)}`;
+      if (s2) s2.textContent = trig.length > 22 ? trig.slice(0, 22) + '…' : trig;
+      if (s3) s3.textContent = gov === 'APPROVAL' ? 'Fila de aprovação' : (ACTION_TYPES[act]?.short || 'Executar');
+    }
+
+    function openAgentModal(agentId = null) {
+      const existing = agentId ? appStore.agents.find(a => a.id === agentId) : null;
+      const ag = existing || {
+        id: null,
+        name: '',
+        productId: 'VEICULOS',
+        triggerType: 'EVENT',
+        triggerDetail: 'Contrato portado',
+        actionType: 'CANCEL_OBLIGATIONS',
+        governance: 'AUTO',
+        ruleText: '',
+        active: true,
+      };
+
+      const productOptions = Object.keys(FRIENDLY_LABELS.product)
+        .map(pid => `<option value="${pid}" ${ag.productId === pid ? 'selected' : ''}>${escapeHtml(labelProduct(pid))}</option>`)
+        .join('');
+
+      document.getElementById('modal-root').innerHTML = `
+        <div class="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div class="fixed inset-0 bg-bv-navy/45 backdrop-blur-[1px]" onclick="closeModal()"></div>
+          <form onsubmit="saveAgentForm(event, '${ag.id || ''}')" class="relative z-10 w-full max-w-2xl max-h-[92vh] overflow-y-auto bg-white rounded-2xl shadow-2xl border border-bv-border animate-fade-up">
+            <div class="px-6 py-4 border-b border-bv-border flex items-center justify-between gap-3">
+              <div>
+                <h2 class="font-display font-bold text-base text-bv-navy">${existing ? 'Configurar Agente' : 'Novo Agente'}</h2>
+                <p class="text-xs text-slate-500 mt-0.5">Defina o escopo do produto, gatilho, regra operacional e governança.</p>
+              </div>
+              <button type="button" onclick="closeModal()" class="text-slate-400 hover:text-bv-navy text-lg px-1 cursor-pointer">✕</button>
+            </div>
+
+            <div class="p-6 space-y-5 text-xs">
+              ${!existing ? `
+                <div class="space-y-2">
+                  <div class="text-[11px] font-semibold text-slate-500">Modelos rápidos</div>
+                  <div class="flex flex-wrap gap-1.5">
+                    ${AGENT_TEMPLATES.map(t => `
+                      <button type="button" onclick="applyTemplateToForm('${t.id}')" class="px-3 py-1.5 rounded-lg border border-bv-border bg-bv-ice hover:border-bv-blue hover:text-bv-blue font-medium text-bv-navy transition cursor-pointer">
+                        ${escapeHtml(t.label)}
+                      </button>
+                    `).join('')}
+                  </div>
+                </div>
+              ` : ''}
+
+              <div>
+                <label class="block font-semibold text-bv-navy mb-1">Nome do agente *</label>
+                <input id="agt-name" name="name" type="text" required value="${escapeHtml(ag.name)}" placeholder="Ex.: Cancelamento automático financiamento Rodas contratos portados" class="w-full px-3.5 py-2.5 rounded-xl border border-bv-border bg-white focus:outline-none focus:border-bv-blue text-sm text-bv-navy" />
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div>
+                  <label class="block font-semibold text-bv-navy mb-1">Produto / Escopo *</label>
+                  <select id="agt-product" name="productId" onchange="updatePipelinePreview()" class="w-full px-3 py-2.5 rounded-xl border border-bv-border bg-white focus:outline-none focus:border-bv-blue">
+                    <option value="ALL" ${ag.productId === 'ALL' ? 'selected' : ''}>Todos os produtos (Operações)</option>
+                    ${productOptions}
+                  </select>
+                </div>
+                <div>
+                  <label class="block font-semibold text-bv-navy mb-1">Ação operacional *</label>
+                  <select id="agt-action-type" name="actionType" onchange="updatePipelinePreview()" class="w-full px-3 py-2.5 rounded-xl border border-bv-border bg-white focus:outline-none focus:border-bv-blue">
+                    ${Object.entries(ACTION_TYPES).map(([k, v]) => `<option value="${k}" ${ag.actionType === k ? 'selected' : ''}>${escapeHtml(v.label)}</option>`).join('')}
+                  </select>
+                </div>
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+                <div>
+                  <label class="block font-semibold text-bv-navy mb-1">Gatilho *</label>
+                  <select id="agt-trigger-type" name="triggerType" class="w-full px-3 py-2.5 rounded-xl border border-bv-border bg-white focus:outline-none focus:border-bv-blue">
+                    ${Object.entries(TRIGGER_TYPES).map(([k, v]) => `<option value="${k}" ${ag.triggerType === k ? 'selected' : ''}>${v}</option>`).join('')}
+                  </select>
+                </div>
+                <div>
+                  <label class="block font-semibold text-bv-navy mb-1">Condição / Frequência *</label>
+                  <input id="agt-trigger-detail" name="triggerDetail" type="text" required oninput="updatePipelinePreview()" value="${escapeHtml(ag.triggerDetail)}" placeholder="Ex.: Contrato portado / 16:00" class="w-full px-3 py-2.5 rounded-xl border border-bv-border bg-white focus:outline-none focus:border-bv-blue" />
+                </div>
+                <div>
+                  <label class="block font-semibold text-bv-navy mb-1">Governança *</label>
+                  <select id="agt-governance" name="governance" onchange="updatePipelinePreview()" class="w-full px-3 py-2.5 rounded-xl border border-bv-border bg-white focus:outline-none focus:border-bv-blue">
+                    <option value="AUTO" ${ag.governance === 'AUTO' ? 'selected' : ''}>Autônomo (aplica direto)</option>
+                    <option value="APPROVAL" ${ag.governance === 'APPROVAL' ? 'selected' : ''}>Aprovação Humana (fila)</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label class="block font-semibold text-bv-navy mb-1">Instrução / Regra em linguagem natural *</label>
+                <textarea id="agt-rule" name="ruleText" rows="3" required placeholder="Descreva o que o agente deve interpretar, validar e executar..." class="w-full px-3.5 py-2.5 rounded-xl border border-bv-border bg-white focus:outline-none focus:border-bv-blue text-xs leading-relaxed">${escapeHtml(ag.ruleText)}</textarea>
+              </div>
+
+              <!-- Prévia do Pipeline -->
+              <div class="rounded-xl border border-bv-border bg-bv-ice/70 p-3.5 space-y-2">
+                <div class="text-[11px] font-semibold text-slate-500">Fluxo do agente</div>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+                  <div class="rounded-lg bg-white border border-bv-border px-3 py-2">
+                    <div class="text-[10px] text-slate-400">1. Leitura</div>
+                    <div id="prev-step-1" class="font-semibold text-bv-navy truncate mt-0.5"></div>
+                  </div>
+                  <div class="rounded-lg bg-white border border-bv-border px-3 py-2">
+                    <div class="text-[10px] text-slate-400">2. Regra</div>
+                    <div id="prev-step-2" class="font-semibold text-bv-navy truncate mt-0.5"></div>
+                  </div>
+                  <div class="rounded-lg bg-white border border-bv-border px-3 py-2">
+                    <div class="text-[10px] text-slate-400">3. Ação</div>
+                    <div id="prev-step-3" class="font-semibold text-bv-blue truncate mt-0.5"></div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="flex items-center justify-between gap-3 pt-3 border-t border-bv-border">
+                ${existing ? `
+                  <button type="button" onclick="deleteAgent('${existing.id}')" class="text-xs font-semibold text-semRed-text hover:underline cursor-pointer">Excluir agente</button>
+                ` : '<span></span>'}
+                <div class="flex items-center gap-2">
+                  <button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl border border-bv-border bg-white hover:bg-bv-ice font-semibold text-slate-600 cursor-pointer">Cancelar</button>
+                  <button type="submit" class="px-4 py-2 rounded-xl bg-bv-blue hover:bg-bv-blueDark text-white font-semibold cursor-pointer">${existing ? 'Salvar alterações' : 'Criar agente'}</button>
+                </div>
+              </div>
+            </div>
+          </form>
+        </div>
+      `;
+      updatePipelinePreview();
+    }
+
+    function saveAgentForm(e, existingId) {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const productId = String(fd.get('productId'));
+      const triggerDetail = String(fd.get('triggerDetail')).trim();
+      const actionType = String(fd.get('actionType'));
+      const governance = String(fd.get('governance'));
+
+      const pipeline = [
+        `Parsing ${productId === 'ALL' ? 'Geral' : labelProduct(productId)}`,
+        triggerDetail.length > 22 ? triggerDetail.slice(0, 22) + '…' : triggerDetail,
+        governance === 'APPROVAL' ? 'Fila de aprovação' : (ACTION_TYPES[actionType]?.short || 'Executar'),
+      ];
+
+      if (existingId) {
+        const ag = appStore.agents.find(a => a.id === existingId);
+        if (ag) {
+          ag.name = String(fd.get('name')).trim();
+          ag.productId = productId;
+          ag.segment = segmentForProduct(productId);
+          ag.triggerType = String(fd.get('triggerType'));
+          ag.triggerDetail = triggerDetail;
+          ag.actionType = actionType;
+          ag.governance = governance;
+          ag.ruleText = String(fd.get('ruleText')).trim();
+          ag.pipeline = pipeline;
+        }
+        showToast('Agente atualizado.', 'success');
+      } else {
+        appStore.agents.unshift({
+          id: 'agt-' + Math.random().toString(36).slice(2, 9),
+          name: String(fd.get('name')).trim(),
+          productId,
+          segment: segmentForProduct(productId),
+          triggerType: String(fd.get('triggerType')),
+          triggerDetail,
+          actionType,
+          governance,
+          active: true,
+          ruleText: String(fd.get('ruleText')).trim(),
+          pipeline,
+          lastRunAt: 'Nunca executado',
+          lastRunSummary: 'Pronto para execução',
+          runsCount: 0,
+        });
+        showToast('Novo agente criado.', 'success');
+      }
+
+      saveAgentsStore();
+      closeModal();
+      render();
+    }
+
+    function deleteAgent(agentId) {
+      appStore.agents = appStore.agents.filter(a => a.id !== agentId);
+      saveAgentsStore();
+      closeModal();
+      showToast('Agente removido.', 'info');
+      render();
+    }
+
+    /* =========================================================================
+       4. RENDERIZAÇÃO DAS 3 ABAS (AGENTES | APROVAÇÕES | EXECUÇÕES)
+       ========================================================================= */
+    function setTab(tab) {
+      appStore.activeTab = tab;
+      render();
+    }
+
+    function handleSearch(val) {
+      appStore.searchQuery = val;
+      render();
+      const el = document.getElementById('agent-search');
+      if (el) { el.focus(); el.setSelectionRange(val.length, val.length); }
+    }
+
+    function renderAgentsTab() {
+      const q = (appStore.searchQuery || '').trim().toLowerCase();
+      const filtered = appStore.agents.filter(a => {
+        if (appStore.segmentFilter !== 'Todos' && a.segment !== appStore.segmentFilter && a.segment !== 'Todos') return false;
+        if (appStore.statusFilter === 'ACTIVE' && !a.active) return false;
+        if (appStore.statusFilter === 'PAUSED' && a.active) return false;
+        if (!q) return true;
+        return [a.name, productDisplay(a.productId), a.segment, a.ruleText, a.triggerDetail].join(' ').toLowerCase().includes(q);
+      });
+
+      const activeCount = appStore.agents.filter(a => a.active).length;
+      const pendingApprovals = appStore.approvals.filter(a => a.status === 'PENDING').length;
+      const totalRuns = appStore.runs.length;
+
+      return `
+        <div class="space-y-5">
+          <!-- Indicadores enxutos -->
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div class="bg-white rounded-xl border border-bv-border px-5 py-4">
+              <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Agentes ativos</div>
+              <div class="font-display font-bold text-2xl text-bv-navy tabular-nums mt-1">${activeCount} <span class="text-sm font-medium text-slate-400">/ ${appStore.agents.length}</span></div>
+            </div>
+            <div onclick="setTab('approvals')" class="bg-white rounded-xl border border-bv-border hover:border-bv-blue/40 px-5 py-4 transition cursor-pointer">
+              <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Aprovações pendentes</div>
+              <div class="font-display font-bold text-2xl ${pendingApprovals > 0 ? 'text-semAmber-text' : 'text-bv-navy'} tabular-nums mt-1">${pendingApprovals}</div>
+            </div>
+            <div onclick="setTab('runs')" class="bg-white rounded-xl border border-bv-border hover:border-bv-blue/40 px-5 py-4 transition cursor-pointer">
+              <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Execuções registradas</div>
+              <div class="font-display font-bold text-2xl text-bv-navy tabular-nums mt-1">${totalRuns}</div>
+            </div>
+          </div>
+
+          <!-- Filtros -->
+          <div class="bg-white rounded-xl border border-bv-border p-3.5 flex flex-wrap items-center gap-3">
+            <div class="inline-flex rounded-lg bg-bv-ice p-0.5 border border-bv-border">
+              ${['Todos', 'Atacado', 'Varejo'].map(seg => `
+                <button onclick="appStore.segmentFilter='${seg}'; render();" class="px-3 py-1 rounded-md text-xs font-semibold transition cursor-pointer ${appStore.segmentFilter === seg ? 'bg-bv-navy text-white' : 'text-slate-600 hover:text-bv-navy'}">${seg}</button>
+              `).join('')}
+            </div>
+
+            <div class="inline-flex rounded-lg bg-bv-ice p-0.5 border border-bv-border">
+              ${[['ALL', 'Todos'], ['ACTIVE', 'Ativos'], ['PAUSED', 'Pausados']].map(([val, lbl]) => `
+                <button onclick="appStore.statusFilter='${val}'; render();" class="px-3 py-1 rounded-md text-xs font-semibold transition cursor-pointer ${appStore.statusFilter === val ? 'bg-bv-blue text-white' : 'text-slate-600 hover:text-bv-navy'}">${lbl}</button>
+              `).join('')}
+            </div>
+
+            <div class="relative flex-1 min-w-[200px]">
+              <input id="agent-search" type="text" value="${escapeHtml(appStore.searchQuery)}" oninput="handleSearch(this.value)" placeholder="Buscar agente, produto ou regra..." class="w-full pl-9 pr-3 py-1.5 rounded-lg border border-bv-border bg-bv-ice text-xs text-bv-navy placeholder:text-slate-400 focus:outline-none focus:border-bv-blue focus:bg-white" />
+              <svg class="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+            </div>
+          </div>
+
+          <!-- Grade de Agentes -->
+          ${filtered.length === 0 ? `
+            <div class="bg-white rounded-xl border border-bv-border p-10 text-center text-xs text-slate-400">
+              Nenhum agente encontrado para o filtro aplicado.
+            </div>
+          ` : `
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              ${filtered.map(ag => {
+                const isRunning = runningState && runningState.agentId === ag.id;
+                const activeStep = isRunning ? runningState.step : 0;
+                return `
+                  <div class="bg-white rounded-xl border ${isRunning ? 'border-bv-blue ring-2 ring-bv-blue/15' : 'border-bv-border'} p-5 flex flex-col justify-between gap-4 transition ${!ag.active ? 'opacity-70' : ''}">
+                    <div class="space-y-3">
+                      <div class="flex items-start justify-between gap-3">
+                        <div class="min-w-0">
+                          <h3 class="font-display font-bold text-sm text-bv-navy leading-snug">${escapeHtml(ag.name)}</h3>
+                          <div class="text-xs text-slate-500 mt-1">
+                            ${escapeHtml(productDisplay(ag.productId))} · ${ag.segment}
+                          </div>
+                        </div>
+                        <button type="button" onclick="toggleAgentActive('${ag.id}')" aria-label="Alternar status do agente" class="relative inline-flex h-5 w-9 shrink-0 rounded-full transition-colors cursor-pointer ${ag.active ? 'bg-bv-cyan' : 'bg-slate-200'}">
+                          <span class="inline-block h-4 w-4 rounded-full bg-white shadow transform transition-transform mt-0.5 ${ag.active ? 'translate-x-4' : 'translate-x-0.5'}"></span>
+                        </button>
+                      </div>
+
+                      <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+                        <span class="${ag.governance === 'APPROVAL' ? 'text-semAmber-text' : 'text-bv-blue'} font-semibold">
+                          ${ag.governance === 'APPROVAL' ? 'Aprovação Humana' : 'Autônomo'}
+                        </span>
+                        <span class="text-slate-300">·</span>
+                        <span class="text-slate-600">${TRIGGER_TYPES[ag.triggerType] || ag.triggerType}: <strong class="font-medium text-bv-navy">${escapeHtml(ag.triggerDetail)}</strong></span>
+                      </div>
+
+                      <p class="text-xs text-slate-600 leading-relaxed">${escapeHtml(ag.ruleText)}</p>
+
+                      <!-- Pipeline horizontal de 3 etapas (slide 03 / AGENTES) -->
+                      <div class="grid grid-cols-3 gap-2 pt-1">
+                        ${(ag.pipeline || ['Parsing', 'Regra', 'Ação']).map((stepLbl, idx) => {
+                          const stepNum = idx + 1;
+                          const isCurrent = activeStep === stepNum;
+                          const isDone = activeStep > stepNum;
+                          const boxCls = isCurrent
+                            ? 'border-bv-blue bg-bv-soft text-bv-blue font-semibold'
+                            : isDone
+                              ? 'border-bv-cyan/60 bg-bv-cyanSoft text-bv-navy font-medium'
+                              : 'border-bv-border bg-bv-ice/70 text-slate-600';
+                          return `
+                            <div class="rounded-lg border px-2.5 py-2 text-[11px] truncate transition ${boxCls}" title="${escapeHtml(stepLbl)}">
+                              <span class="text-[10px] opacity-60 mr-1">${stepNum}.</span>${escapeHtml(stepLbl)}
+                            </div>
+                          `;
+                        }).join('')}
+                      </div>
+                    </div>
+
+                    <div class="pt-3 border-t border-bv-border flex flex-wrap items-center justify-between gap-2">
+                      <div class="text-[11px] text-slate-400 min-w-0 truncate">
+                        <span class="font-medium text-slate-500">${escapeHtml(ag.lastRunAt)}</span> · ${escapeHtml(ag.lastRunSummary)}
+                      </div>
+                      <div class="flex items-center gap-2 shrink-0">
+                        <button onclick="openAgentModal('${ag.id}')" class="px-3 py-1.5 rounded-lg border border-bv-border bg-white hover:bg-bv-ice text-xs font-semibold text-bv-navy transition cursor-pointer">
+                          Configurar
+                        </button>
+                        <button onclick="runAgent('${ag.id}')" ${!ag.active || runningState ? 'disabled' : ''} class="px-3.5 py-1.5 rounded-lg bg-bv-blue hover:bg-bv-blueDark disabled:opacity-40 text-white text-xs font-semibold transition cursor-pointer">
+                          ${isRunning ? 'Executando…' : 'Executar agora'}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          `}
+        </div>
+      `;
+    }
+
+    function renderApprovalsTab() {
+      const pending = appStore.approvals.filter(a => a.status === 'PENDING');
+      const history = appStore.approvals.filter(a => a.status !== 'PENDING');
+      const list = appStore.approvalFilter === 'PENDING' ? pending : history;
+
+      return `
+        <div class="space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 class="font-display font-bold text-base text-bv-navy">Fila de Aprovações</h2>
+              <p class="text-xs text-slate-500 mt-0.5">Propostas geradas por agentes em modo Aprovação Humana aguardando validação.</p>
+            </div>
+            <div class="inline-flex rounded-lg bg-white p-0.5 border border-bv-border">
+              <button onclick="appStore.approvalFilter='PENDING'; render();" class="px-3 py-1.5 rounded-md text-xs font-semibold cursor-pointer ${appStore.approvalFilter === 'PENDING' ? 'bg-bv-navy text-white' : 'text-slate-600'}">Pendentes (${pending.length})</button>
+              <button onclick="appStore.approvalFilter='HISTORY'; render();" class="px-3 py-1.5 rounded-md text-xs font-semibold cursor-pointer ${appStore.approvalFilter === 'HISTORY' ? 'bg-bv-navy text-white' : 'text-slate-600'}">Histórico (${history.length})</button>
+            </div>
+          </div>
+
+          ${list.length === 0 ? `
+            <div class="bg-white rounded-xl border border-bv-border p-10 text-center text-xs text-slate-400">
+              ${appStore.approvalFilter === 'PENDING'
+                ? 'Nenhuma proposta aguardando aprovação. Execute um agente configurado com Aprovação Humana para gerar uma revisão.'
+                : 'Nenhuma aprovação processada ainda.'}
+            </div>
+          ` : `
+            <div class="space-y-4">
+              ${list.map(apr => `
+                <div class="bg-white rounded-xl border border-bv-border overflow-hidden animate-fade-up">
+                  <div class="px-5 py-4 border-b border-bv-border flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <div class="font-display font-bold text-sm text-bv-navy">${escapeHtml(apr.agentName)}</div>
+                      <div class="text-xs text-slate-500 mt-0.5">${escapeHtml(apr.rationale)} · ${apr.createdAt}</div>
+                    </div>
+                    <div class="text-right">
+                      <div class="font-display font-bold text-sm text-bv-navy tabular-nums">${formatBRL(apr.totalAmount)}</div>
+                      ${apr.status === 'PENDING'
+                        ? '<span class="text-[11px] font-semibold text-semAmber-text">Aguardando decisão</span>'
+                        : apr.status === 'APPROVED'
+                          ? `<span class="text-[11px] font-semibold text-semGreen-text">Aprovado · ${apr.resolvedAt || ''}</span>`
+                          : `<span class="text-[11px] font-medium text-slate-400">Descartado · ${apr.resolvedAt || ''}</span>`}
+                    </div>
+                  </div>
+
+                  <div class="divide-y divide-bv-border/70">
+                    ${apr.items.map(it => `
+                      <div class="px-5 py-3 flex items-center justify-between gap-3 text-xs">
+                        <div class="min-w-0">
+                          <div class="flex flex-wrap items-center gap-2">
+                            <span class="font-mono font-semibold text-[11px] text-bv-blue">${escapeHtml(it.obligationId)}</span>
+                            <span class="font-medium text-bv-navy">${escapeHtml(it.product)}</span>
+                          </div>
+                          <div class="text-[11px] text-slate-500 mt-0.5">
+                            ${it.direction === 'CASHIN' ? '↙ Recebimento' : '↗ Desembolso'} · ${escapeHtml(it.dueDate)} · ${escapeHtml(it.detail)}
+                          </div>
+                        </div>
+                        <span class="font-display font-bold text-xs text-bv-navy tabular-nums shrink-0">${formatBRL(it.amount)}</span>
+                      </div>
+                    `).join('')}
+                  </div>
+
+                  ${apr.status === 'PENDING' ? `
+                    <div class="px-5 py-3.5 bg-bv-ice/60 border-t border-bv-border flex items-center justify-end gap-2">
+                      <button onclick="rejectProposal('${apr.id}')" class="px-3.5 py-1.5 rounded-lg border border-bv-border bg-white hover:bg-bv-ice text-xs font-semibold text-slate-600 cursor-pointer">
+                        Descartar
+                      </button>
+                      <button onclick="approveProposal('${apr.id}')" class="px-4 py-1.5 rounded-lg bg-bv-blue hover:bg-bv-blueDark text-white text-xs font-semibold cursor-pointer">
+                        Aprovar e aplicar (${apr.items.length})
+                      </button>
+                    </div>
+                  ` : apr.resultSummary ? `
+                    <div class="px-5 py-2.5 bg-semGreen-bg/40 border-t border-semGreen-text/15 text-xs text-semGreen-text font-medium">
+                      ${escapeHtml(apr.resultSummary)}
+                    </div>
+                  ` : ''}
+                </div>
+              `).join('')}
+            </div>
+          `}
+        </div>
+      `;
+    }
+
+    function renderRunsTab() {
+      return `
+        <div class="space-y-4">
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <h2 class="font-display font-bold text-base text-bv-navy">Histórico de Execuções</h2>
+              <p class="text-xs text-slate-500 mt-0.5">Rastreabilidade completa de leitura, avaliação e ação de cada agente.</p>
+            </div>
+            <span class="text-xs text-slate-400 tabular-nums">${appStore.runs.length} execução(ões)</span>
+          </div>
+
+          <div class="bg-white rounded-xl border border-bv-border divide-y divide-bv-border">
+            ${appStore.runs.length === 0 ? `
+              <div class="p-10 text-center text-xs text-slate-400">Nenhuma execução registrada.</div>
+            ` : appStore.runs.map(r => {
+              const isOpen = appStore.expandedRunId === r.id;
+              const statusBadge = r.status === 'COMPLETED'
+                ? '<span class="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-semGreen-bg text-semGreen-text">Concluído</span>'
+                : r.status === 'AWAITING_APPROVAL'
+                  ? '<span class="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-semAmber-bg text-semAmber-text">Em aprovação</span>'
+                  : '<span class="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-slate-100 text-slate-500">Sem pendências</span>';
+              return `
+                <div>
+                  <button type="button" onclick="appStore.expandedRunId = appStore.expandedRunId === '${r.id}' ? null : '${r.id}'; render();" class="w-full text-left px-5 py-3.5 hover:bg-bv-ice/50 transition flex flex-col sm:flex-row sm:items-center justify-between gap-2 cursor-pointer">
+                    <div class="min-w-0">
+                      <div class="flex flex-wrap items-center gap-2">
+                        <span class="font-mono text-[11px] text-slate-400 tabular-nums">${r.date} · ${r.ts}</span>
+                        <span class="font-semibold text-xs text-bv-navy">${escapeHtml(r.agentName)}</span>
+                        ${statusBadge}
+                      </div>
+                      <div class="text-xs text-slate-600 mt-1">${escapeHtml(r.summary)}</div>
+                    </div>
+                    <span class="text-xs font-semibold text-bv-blue shrink-0">${isOpen ? 'Ocultar trace' : 'Ver trace'}</span>
+                  </button>
+
+                  ${isOpen ? `
+                    <div class="px-5 pb-4 pt-1 bg-bv-ice/50 border-t border-bv-border/70 space-y-3">
+                      <div class="grid grid-cols-1 md:grid-cols-3 gap-2.5 pt-2">
+                        ${(r.steps || []).map(st => `
+                          <div class="rounded-lg bg-white border border-bv-border p-3 text-xs">
+                            <div class="font-semibold text-bv-navy">${escapeHtml(st.title)}</div>
+                            <p class="text-[11px] text-slate-600 mt-1 leading-relaxed">${escapeHtml(st.detail)}</p>
+                          </div>
+                        `).join('')}
+                      </div>
+                      ${r.notificationPreview ? `
+                        <div class="rounded-lg bg-white border border-bv-cyan/40 p-3 text-xs">
+                          <div class="text-[10px] font-semibold uppercase tracking-wider text-bv-navy/70 mb-1">Conteúdo da notificação disparada</div>
+                          <div class="text-slate-700">${escapeHtml(r.notificationPreview)}</div>
+                        </div>
+                      ` : ''}
+                    </div>
+                  ` : ''}
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    function render() {
+      const pendingApprovals = appStore.approvals.filter(a => a.status === 'PENDING').length;
+
+      document.getElementById('agents-app').innerHTML = `
+        <!-- Header clean padrão banco BV -->
+        <header class="sticky top-0 z-30 bg-white border-b border-bv-border">
+          <div class="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+            <div class="flex items-center gap-2.5 shrink-0">
+              <div class="w-8 h-8 rounded-lg bg-bv-blue flex items-center justify-center">
+                <span class="w-3 h-3 rounded-full bg-bv-cyan"></span>
+              </div>
+              <div>
+                <div class="font-display font-bold text-sm text-bv-navy leading-none">HLIQ IA</div>
+                <div class="text-[11px] text-slate-500 mt-0.5">Gestão de Agentes</div>
+              </div>
+            </div>
+
+            <nav class="flex items-center gap-1 bg-bv-ice p-1 rounded-xl border border-bv-border">
+              <button onclick="setTab('agents')" class="px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${appStore.activeTab === 'agents' ? 'bg-white text-bv-navy shadow-xs' : 'text-slate-600 hover:text-bv-navy'}">
+                Agentes
+              </button>
+              <button onclick="setTab('approvals')" class="px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer inline-flex items-center gap-1.5 ${appStore.activeTab === 'approvals' ? 'bg-white text-bv-navy shadow-xs' : 'text-slate-600 hover:text-bv-navy'}">
+                <span>Aprovações</span>
+                ${pendingApprovals > 0 ? `<span class="px-1.5 py-0.2 rounded-md text-[10px] font-bold bg-semAmber-bg text-semAmber-text tabular-nums">${pendingApprovals}</span>` : ''}
+              </button>
+              <button onclick="setTab('runs')" class="px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${appStore.activeTab === 'runs' ? 'bg-white text-bv-navy shadow-xs' : 'text-slate-600 hover:text-bv-navy'}">
+                Execuções
+              </button>
+            </nav>
+
+            <button onclick="openAgentModal(null)" class="px-3.5 py-2 rounded-xl bg-bv-blue hover:bg-bv-blueDark text-white text-xs font-semibold transition cursor-pointer shrink-0">
+              + Novo Agente
+            </button>
+          </div>
+        </header>
+
+        <!-- Conteúdo Principal -->
+        <main class="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-6">
+          ${appStore.activeTab === 'agents'
+            ? renderAgentsTab()
+            : appStore.activeTab === 'approvals'
+              ? renderApprovalsTab()
+              : renderRunsTab()}
+        </main>
+      `;
+    }
+
+    window.addEventListener('storage', (e) => {
+      if (e.key === STORAGE_KEY) {
+        hliqState = loadHliqState();
+      }
+    });
+
+    window.addEventListener('DOMContentLoaded', render);
+  </script>
+</body>
+</html>
