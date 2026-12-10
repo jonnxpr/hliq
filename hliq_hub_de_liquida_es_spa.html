@@ -286,6 +286,32 @@
       });
     }
 
+    function computeDirectionSummary(obls) {
+      const cashOut = (obls || []).filter(o => o.direction === 'CASHOUT' && o.status !== 'CANCELLED');
+      const cashIn = (obls || []).filter(o => o.direction === 'CASHIN' && o.status !== 'CANCELLED');
+      const outSettled = cashOut.filter(o => o.status === 'SETTLED');
+      const inSettled = cashIn.filter(o => o.status === 'SETTLED');
+      const outPrevisto = cashOut.reduce((a, o) => a + o.amount.value, 0);
+      const outEfetivado = outSettled.reduce((a, o) => a + o.amount.value, 0);
+      const inPrevisto = cashIn.reduce((a, o) => a + o.amount.value, 0);
+      const inEfetivado = inSettled.reduce((a, o) => a + o.amount.value, 0);
+      return {
+        outPrevisto,
+        outEfetivado,
+        outEmAberto: Math.max(0, outPrevisto - outEfetivado),
+        outAgendadasCount: cashOut.length,
+        outEfetivadasCount: outSettled.length,
+        outEmAbertoCount: cashOut.length - outSettled.length,
+        inPrevisto,
+        inEfetivado,
+        inAguardando: Math.max(0, inPrevisto - inEfetivado),
+        inAgendadasCount: cashIn.length,
+        inEfetivadasCount: inSettled.length,
+        inAguardandoCount: cashIn.length - inSettled.length,
+        totalEfetivadasCount: outSettled.length + inSettled.length,
+      };
+    }
+
     function filterPlansByGlobal(plans, state, filteredObls = null) {
       const q = (state.searchQuery || '').trim().toLowerCase();
       const matchedPlanIds = filteredObls ? new Set(filteredObls.map(o => o.planId)) : null;
@@ -309,6 +335,32 @@
       });
     }
 
+    function computeDirectionSummary(obls) {
+      const cashOut = (obls || []).filter(o => o.direction === 'CASHOUT' && o.status !== 'CANCELLED');
+      const cashIn = (obls || []).filter(o => o.direction === 'CASHIN' && o.status !== 'CANCELLED');
+      const outSettled = cashOut.filter(o => o.status === 'SETTLED');
+      const inSettled = cashIn.filter(o => o.status === 'SETTLED');
+      const outPrevisto = cashOut.reduce((a, o) => a + o.amount.value, 0);
+      const outEfetivado = outSettled.reduce((a, o) => a + o.amount.value, 0);
+      const inPrevisto = cashIn.reduce((a, o) => a + o.amount.value, 0);
+      const inEfetivado = inSettled.reduce((a, o) => a + o.amount.value, 0);
+      return {
+        outPrevisto,
+        outEfetivado,
+        outEmAberto: Math.max(0, outPrevisto - outEfetivado),
+        outAgendadasCount: cashOut.length,
+        outEfetivadasCount: outSettled.length,
+        outEmAbertoCount: cashOut.length - outSettled.length,
+        inPrevisto,
+        inEfetivado,
+        inAguardando: Math.max(0, inPrevisto - inEfetivado),
+        inAgendadasCount: cashIn.length,
+        inEfetivadasCount: inSettled.length,
+        inAguardandoCount: cashIn.length - inSettled.length,
+        totalEfetivadasCount: outSettled.length + inSettled.length,
+      };
+    }
+
     function filterReserveByGlobal(entries, state) {
       // Conta Reserva (Bolsão) recebe exclusivamente entradas (Recebimentos / CASHIN)
       if (state.directionFilter === 'CASHOUT') return [];
@@ -322,6 +374,32 @@
         ].join(' ').toLowerCase();
         return hay.includes(q);
       });
+    }
+
+    function computeDirectionSummary(obls) {
+      const cashOut = (obls || []).filter(o => o.direction === 'CASHOUT' && o.status !== 'CANCELLED');
+      const cashIn = (obls || []).filter(o => o.direction === 'CASHIN' && o.status !== 'CANCELLED');
+      const outSettled = cashOut.filter(o => o.status === 'SETTLED');
+      const inSettled = cashIn.filter(o => o.status === 'SETTLED');
+      const outPrevisto = cashOut.reduce((a, o) => a + o.amount.value, 0);
+      const outEfetivado = outSettled.reduce((a, o) => a + o.amount.value, 0);
+      const inPrevisto = cashIn.reduce((a, o) => a + o.amount.value, 0);
+      const inEfetivado = inSettled.reduce((a, o) => a + o.amount.value, 0);
+      return {
+        outPrevisto,
+        outEfetivado,
+        outEmAberto: Math.max(0, outPrevisto - outEfetivado),
+        outAgendadasCount: cashOut.length,
+        outEfetivadasCount: outSettled.length,
+        outEmAbertoCount: cashOut.length - outSettled.length,
+        inPrevisto,
+        inEfetivado,
+        inAguardando: Math.max(0, inPrevisto - inEfetivado),
+        inAgendadasCount: cashIn.length,
+        inEfetivadasCount: inSettled.length,
+        inAguardandoCount: cashIn.length - inSettled.length,
+        totalEfetivadasCount: outSettled.length + inSettled.length,
+      };
     }
 
     function filterEventBusByGlobal(eventBus, state, filteredObls) {
@@ -1091,30 +1169,39 @@
     }
 
     function renderProductPlanObligationFlow(plans, obls, metric, focusProduct) {
-      // Construir nós das 3 colunas: Produtos -> Planos -> Situação das Obrigações
+      // Construir nós das 3 colunas: Produtos -> Planos -> Situação das Obrigações (suporta 1 Produto -> N Planos)
       const productMap = new Map();
       plans.forEach(p => {
         const pid = p.identification.owner.productId;
         if (!productMap.has(pid)) {
-          productMap.set(pid, { id: pid, label: labelProduct(pid), segment: p.segment, count: 0, vol: 0, plans: [] });
+          productMap.set(pid, { id: pid, label: labelProduct(pid), segment: p.segment, count: 0, vol: 0, plans: [], activePlans: [] });
         }
-        productMap.get(pid).plans.push(p.identification.planId);
+        const entry = productMap.get(pid);
+        if (!entry.plans.includes(p.identification.planId)) entry.plans.push(p.identification.planId);
       });
 
-      const planNodes = plans.map(p => {
+      const rawPlanNodes = plans.map(p => {
         const planId = p.identification.planId;
         const pid = p.identification.owner.productId;
         const linked = obls.filter(o => o.planId === planId);
         const count = linked.length;
         const vol = linked.reduce((a, o) => a + o.amount.value, 0);
-        if (productMap.has(pid)) {
-          productMap.get(pid).count += count;
-          productMap.get(pid).vol += vol;
+        if (productMap.has(pid) && count > 0) {
+          const entry = productMap.get(pid);
+          entry.count += count;
+          entry.vol += vol;
+          if (!entry.activePlans.includes(planId)) entry.activePlans.push(planId);
         }
         return { id: planId, productId: pid, segment: p.segment, count, vol, linked };
       }).filter(pn => pn.count > 0);
 
-      const productNodes = Array.from(productMap.values()).filter(pr => pr.count > 0);
+      // Ordenar produtos destacando primeiro os que possuem múltiplos planos (1:N), mantendo planos agrupados por produto para evitar cruzamentos
+      const productNodes = Array.from(productMap.values())
+        .filter(pr => pr.count > 0)
+        .sort((a, b) => (b.activePlans.length - a.activePlans.length) || (b.count - a.count));
+      const prodOrder = new Map(productNodes.map((pr, idx) => [pr.id, idx]));
+      const planNodes = [...rawPlanNodes].sort((a, b) => (prodOrder.get(a.productId) ?? 999) - (prodOrder.get(b.productId) ?? 999));
+
       const bucketNodes = HEALTH_BUCKETS.map(b => {
         const list = obls.filter(o => classifyObligationHealth(o) === b.id);
         return { ...b, count: list.length, vol: list.reduce((a, o) => a + o.amount.value, 0) };
@@ -1124,10 +1211,10 @@
         return `<div class="py-12 text-center text-xs text-slate-400">Sem obrigações suficientes para montar o fluxo relacional neste filtro.</div>`;
       }
 
-      // Dimensões SVG dinâmicas para suportar todo o catálogo de produtos sem esmagar textos
+      // Dimensões SVG dinâmicas para suportar todo o catálogo de produtos e múltiplos planos sem esmagar textos
       const W = 680;
       const maxNodes = Math.max(productNodes.length, planNodes.length, bucketNodes.length);
-      const H = Math.max(320, 38 + maxNodes * 34);
+      const H = Math.max(340, 42 + maxNodes * 36);
       const topPad = 28;
       const bottomPad = 14;
       const availH = H - topPad - bottomPad;
@@ -1137,13 +1224,14 @@
         const totalGap = gap * Math.max(0, items.length - 1);
         const usableH = availH - totalGap;
         const weights = items.map(it => {
-          const raw = metric === 'volume' ? Math.pow(Math.max(it.vol, 1), 0.35) : Math.max(it.count, 1);
-          return raw;
+          const base = metric === 'volume' ? Math.pow(Math.max(it.vol, 1), 0.35) : Math.max(it.count, 1);
+          const multiBoost = it.activePlans && it.activePlans.length > 1 ? 1.25 : 1;
+          return base * multiBoost;
         });
         const sumW = weights.reduce((a, b) => a + b, 0) || 1;
         let y = topPad;
         return items.map((it, i) => {
-          const h = Math.max(26, (weights[i] / sumW) * usableH);
+          const h = Math.max(28, (weights[i] / sumW) * usableH);
           const node = { ...it, x, y, w: width, h, cy: y + h / 2 };
           y += h + gap;
           return node;
@@ -1237,13 +1325,17 @@
                 const active = !focusProduct || focusProduct === n.id;
                 const isSelected = focusProduct === n.id;
                 const barColor = n.segment === 'Atacado' ? '#152550' : '#2F6BFF';
+                const multiCount = (n.activePlans || n.plans || []).length;
+                const subText = multiCount > 1
+                  ? `${multiCount} planos · ${n.count} obr. · ${formatCompactBRL(n.vol)}`
+                  : `${n.count} obr. · ${formatCompactBRL(n.vol)}`;
                 return `
                   <g onclick="toggleDashboardFocusProduct('${n.id}')" style="cursor:pointer; opacity:${active ? 1 : 0.35}; transition: opacity 150ms">
-                    <rect x="${n.x}" y="${n.y}" width="${n.w}" height="${n.h}" rx="8" fill="${isSelected ? '#E8F0FE' : '#F8FAFC'}" stroke="${isSelected ? '#2F6BFF' : '#D8DEEC'}" stroke-width="${isSelected ? 1.8 : 1}" />
+                    <rect x="${n.x}" y="${n.y}" width="${n.w}" height="${n.h}" rx="8" fill="${isSelected ? '#E8F0FE' : (multiCount > 1 ? '#F0F6FF' : '#F8FAFC')}" stroke="${isSelected ? '#2F6BFF' : (multiCount > 1 ? '#93B4FF' : '#D8DEEC')}" stroke-width="${isSelected ? 1.8 : 1}" />
                     <rect x="${n.x}" y="${n.y}" width="4.5" height="${n.h}" rx="2" fill="${barColor}" />
-                    <text x="${n.x + 11}" y="${n.cy - (n.h > 34 ? 3 : -3.5)}" font-size="11" font-weight="700" fill="#152550">${escapeHtml(n.label)}</text>
-                    ${n.h > 34 ? `<text x="${n.x + 11}" y="${n.cy + 10}" font-size="9.5" fill="#64748B">${n.count} obr. · ${formatCompactBRL(n.vol)}</text>` : ''}
-                    <title>${escapeHtml(n.label)} (${n.segment}): ${n.count} obrigação(ões) · ${formatBRL(n.vol)} — clique para destacar</title>
+                    <text x="${n.x + 11}" y="${n.cy - (n.h > 32 ? 3 : -3.5)}" font-size="10.5" font-weight="700" fill="#152550">${escapeHtml(n.label)}</text>
+                    ${n.h > 32 ? `<text x="${n.x + 11}" y="${n.cy + 10}" font-size="9" font-weight="${multiCount > 1 ? '600' : '400'}" fill="${multiCount > 1 ? '#1E40AF' : '#64748B'}">${subText}</text>` : ''}
+                    <title>${escapeHtml(n.label)} (${n.segment} · ${multiCount} ${multiCount === 1 ? 'plano' : 'planos'}): ${n.count} obrigação(ões) · ${formatBRL(n.vol)} — clique para destacar</title>
                   </g>
                 `;
               }).join('')}
@@ -1282,14 +1374,14 @@
           <div class="rounded-xl bg-canvas border border-borderSubtle px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
             ${focusedProdObj ? `
               <div class="text-navy-900">
-                <strong>${escapeHtml(focusedProdObj.label)}</strong> → <span class="font-mono">${focusedProdObj.plans.join(', ')}</span> → <strong>${focusedProdObj.count}</strong> obrigação(ões) (<span class="tabular-nums font-semibold">${formatBRL(focusedProdObj.vol)}</span>)
+                <strong>${escapeHtml(focusedProdObj.label)}</strong>${focusedProdObj.activePlans.length > 1 ? ` <span class="text-royal-600 font-semibold">(${focusedProdObj.activePlans.length} planos)</span>` : ''} → <span class="font-mono">${focusedProdObj.activePlans.join(', ')}</span> → <strong>${focusedProdObj.count}</strong> obrigação(ões) (<span class="tabular-nums font-semibold">${formatBRL(focusedProdObj.vol)}</span>)
               </div>
               <div class="flex items-center gap-2">
                 <button onclick="store.update(s => { s.activeRoute='esteira'; s.esteiraOwnerFilter='${focusedProdObj.id}'; s.esteiraPreset='all'; }); window.location.hash='#/esteira';" class="text-royal-600 font-semibold hover:underline cursor-pointer">Abrir na Esteira →</button>
                 <button onclick="store.update(s => s.dashboardFocusProduct = null)" class="text-slate-500 hover:text-navy-900 font-semibold cursor-pointer">Limpar</button>
               </div>
             ` : `
-              <span class="text-slate-500">Clique em um produto ou plano para destacar seus fluxos.</span>
+              <span class="text-slate-500">Clique em um produto ou plano para destacar seus fluxos (${productNodes.filter(p => p.activePlans.length > 1).length} produto(s) com múltiplos planos).</span>
               <div class="flex items-center gap-3 text-[10px] text-slate-500 shrink-0">
                 <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-navy-900"></span> Atacado</span>
                 <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-royal-600"></span> Varejo</span>
@@ -1325,13 +1417,9 @@
     function renderDashboardView(state) {
       const obls = filterByGlobal(state.obligations, state);
       const segPlans = filterPlansByGlobal(state.plans, state, obls);
+      const uniqueProdCount = new Set(segPlans.map(p => p.identification.owner.productId)).size;
       const filteredEvents = filterEventBusByGlobal(state.eventBus, state, obls);
-      const cashOuts = obls.filter(o => o.direction === 'CASHOUT');
-      const cashIns = obls.filter(o => o.direction === 'CASHIN');
-      const outVol = cashOuts.reduce((acc, o) => acc + o.amount.value, 0);
-      const inVol = cashIns.reduce((acc, o) => acc + o.amount.value, 0);
-      const outSettled = cashOuts.filter(o => o.status === 'SETTLED').length;
-      const inSettled = cashIns.filter(o => o.status === 'SETTLED').length;
+      const summary = computeDirectionSummary(obls);
       const pendingRb = obls.filter(o => o.readback?.state === 'PENDING');
       const blockedRb = obls.filter(o => o.readback?.state === 'NOT_SETTLED');
       const delayed = obls.filter(o => o.delay?.isDelayed);
@@ -1363,27 +1451,47 @@
         <div class="space-y-6">
           <div>
             <h1 class="font-display font-bold text-xl sm:text-2xl text-navy-900">Visão Executiva</h1>
-            <p class="text-xs text-slate-500 mt-0.5">${dirLabel} · ${state.segmentFilter} · ${segPlans.length} planos ativos</p>
+            <p class="text-xs text-slate-500 mt-0.5">${dirLabel} · ${state.segmentFilter} · ${uniqueProdCount} produtos · ${segPlans.length} planos ativos</p>
           </div>
 
           <!-- 4 KPI Cards -->
           <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-            <div onclick="setGlobalFilter({ directionFilter: store.getState().directionFilter === 'CASHOUT' ? 'ALL' : 'CASHOUT' })" class="bg-white rounded-xl border ${state.directionFilter === 'CASHOUT' ? 'border-navy-800 ring-1 ring-navy-800/20' : 'border-borderLight hover:border-navy-800/40'} p-4 transition cursor-pointer">
-              <div class="flex items-center justify-between gap-2">
-                <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Desembolsos</span>
-                ${state.directionFilter === 'CASHOUT' ? '<span class="text-[10px] font-semibold text-navy-800">Filtrado</span>' : ''}
+            <div onclick="setGlobalFilter({ directionFilter: store.getState().directionFilter === 'CASHOUT' ? 'ALL' : 'CASHOUT' })" class="bg-white rounded-xl border ${state.directionFilter === 'CASHOUT' ? 'border-navy-800 ring-1 ring-navy-800/20' : 'border-borderLight hover:border-navy-800/40'} p-4 transition cursor-pointer flex flex-col justify-between">
+              <div>
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Desembolsos</span>
+                  ${state.directionFilter === 'CASHOUT' ? '<span class="text-[10px] font-semibold text-navy-800">Filtrado</span>' : '<span class="text-[10px] font-semibold text-semGreen-text">Efetivado</span>'}
+                </div>
+                <div class="font-display font-bold text-xl xl:text-2xl text-navy-900 tabular-nums mt-1.5 truncate" title="${formatBRL(summary.outEfetivado)}">${formatBRL(summary.outEfetivado)}</div>
               </div>
-              <div class="font-display font-bold text-xl xl:text-2xl text-navy-900 tabular-nums mt-1.5 truncate" title="${formatBRL(outVol)}">${formatBRL(outVol)}</div>
-              <div class="text-xs text-slate-500 mt-1">${cashOuts.length} obrigações · ${outSettled} liquidadas</div>
+              <div class="mt-2.5 pt-2 border-t border-borderSubtle space-y-1 text-xs">
+                <div class="flex items-baseline justify-between gap-2">
+                  <span class="text-slate-500">Previsto no dia</span>
+                  <span class="font-semibold text-navy-900 tabular-nums truncate" title="${formatBRL(summary.outPrevisto)}">${formatBRL(summary.outPrevisto)}</span>
+                </div>
+                <div class="text-[11px] text-slate-500 tabular-nums">
+                  <strong class="font-semibold text-navy-900">${summary.outAgendadasCount}</strong> agendadas · <strong class="font-semibold text-semGreen-text">${summary.outEfetivadasCount}</strong> efetivadas
+                </div>
+              </div>
             </div>
 
-            <div onclick="setGlobalFilter({ directionFilter: store.getState().directionFilter === 'CASHIN' ? 'ALL' : 'CASHIN' })" class="bg-white rounded-xl border ${state.directionFilter === 'CASHIN' ? 'border-teal-600 ring-1 ring-teal-600/20' : 'border-borderLight hover:border-teal-600/40'} p-4 transition cursor-pointer">
-              <div class="flex items-center justify-between gap-2">
-                <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Recebimentos</span>
-                ${state.directionFilter === 'CASHIN' ? '<span class="text-[10px] font-semibold text-teal-700">Filtrado</span>' : ''}
+            <div onclick="setGlobalFilter({ directionFilter: store.getState().directionFilter === 'CASHIN' ? 'ALL' : 'CASHIN' })" class="bg-white rounded-xl border ${state.directionFilter === 'CASHIN' ? 'border-teal-600 ring-1 ring-teal-600/20' : 'border-borderLight hover:border-teal-600/40'} p-4 transition cursor-pointer flex flex-col justify-between">
+              <div>
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Recebimentos</span>
+                  ${state.directionFilter === 'CASHIN' ? '<span class="text-[10px] font-semibold text-teal-700">Filtrado</span>' : '<span class="text-[10px] font-semibold text-teal-700">Identificado e liquidado</span>'}
+                </div>
+                <div class="font-display font-bold text-xl xl:text-2xl text-teal-700 tabular-nums mt-1.5 truncate" title="${formatBRL(summary.inEfetivado)}">${formatBRL(summary.inEfetivado)}</div>
               </div>
-              <div class="font-display font-bold text-xl xl:text-2xl text-teal-700 tabular-nums mt-1.5 truncate" title="${formatBRL(inVol)}">${formatBRL(inVol)}</div>
-              <div class="text-xs text-slate-500 mt-1">${cashIns.length} obrigações · ${inSettled} identificadas</div>
+              <div class="mt-2.5 pt-2 border-t border-borderSubtle space-y-1 text-xs">
+                <div class="flex items-baseline justify-between gap-2">
+                  <span class="text-slate-500">Previsto no dia</span>
+                  <span class="font-semibold text-navy-900 tabular-nums truncate" title="${formatBRL(summary.inPrevisto)}">${formatBRL(summary.inPrevisto)}</span>
+                </div>
+                <div class="text-[11px] text-slate-500 tabular-nums">
+                  <strong class="font-semibold text-navy-900">${summary.inAgendadasCount}</strong> agendadas · <strong class="font-semibold text-teal-700">${summary.inEfetivadasCount}</strong> efetivadas
+                </div>
+              </div>
             </div>
 
             <div onclick="store.update(s => { s.activeRoute='fluxo'; s.selectedOwner='ALL'; s.readbackFilter='PENDING'; }); window.location.hash='#/fluxo';" class="bg-white rounded-xl border border-borderLight p-4 hover:border-semAmber-text/50 transition cursor-pointer">
@@ -2022,13 +2130,7 @@
        ========================================================================= */
     function renderConciliacaoView(state) {
       const obls = filterByGlobal(state.obligations, state);
-      const cashOutAll = obls.filter(o => o.direction === 'CASHOUT');
-      const cashInAll = obls.filter(o => o.direction === 'CASHIN');
-
-      const outPrevisto = cashOutAll.reduce((a, o) => a + o.amount.value, 0);
-      const outLiquidado = cashOutAll.filter(o => o.status === 'SETTLED').reduce((a, o) => a + o.amount.value, 0);
-      const inPrevisto = cashInAll.reduce((a, o) => a + o.amount.value, 0);
-      const inLiquidado = cashInAll.filter(o => o.status === 'SETTLED').reduce((a, o) => a + o.amount.value, 0);
+      const summary = computeDirectionSummary(obls);
 
       const reserve = filterReserveByGlobal(state.reserveEntries, state);
       const openCashIn = obls.filter(o => o.direction === 'CASHIN' && o.status !== 'SETTLED' && o.status !== 'CANCELLED');
@@ -2045,33 +2147,33 @@
           <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div class="bg-white rounded-xl border border-borderLight p-5 space-y-2">
               <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Desembolsos · Previsto vs. Efetivado</div>
-              <div class="flex items-baseline justify-between">
-                <span class="text-xs text-slate-500">Previsto</span>
-                <span class="font-display font-bold text-lg text-navy-900 tabular-nums">${formatBRL(outPrevisto)}</span>
+              <div class="flex items-baseline justify-between gap-2">
+                <span class="text-xs text-slate-500">Previsto (${summary.outAgendadasCount} agendadas)</span>
+                <span class="font-display font-bold text-lg text-navy-900 tabular-nums">${formatBRL(summary.outPrevisto)}</span>
               </div>
-              <div class="flex items-baseline justify-between">
-                <span class="text-xs text-slate-500">Efetivado</span>
-                <span class="font-display font-bold text-base text-semGreen-text tabular-nums">${formatBRL(outLiquidado)}</span>
+              <div class="flex items-baseline justify-between gap-2">
+                <span class="text-xs text-slate-500">Efetivado (${summary.outEfetivadasCount} efetivadas)</span>
+                <span class="font-display font-bold text-base text-semGreen-text tabular-nums">${formatBRL(summary.outEfetivado)}</span>
               </div>
-              <div class="flex items-baseline justify-between pt-2 border-t border-borderSubtle">
-                <span class="text-xs font-semibold text-navy-900">Em aberto</span>
-                <span class="font-display font-bold text-base text-semAmber-text tabular-nums">${formatBRL(outPrevisto - outLiquidado)}</span>
+              <div class="flex items-baseline justify-between gap-2 pt-2 border-t border-borderSubtle">
+                <span class="text-xs font-semibold text-navy-900">Em aberto (${summary.outEmAbertoCount})</span>
+                <span class="font-display font-bold text-base text-semAmber-text tabular-nums">${formatBRL(summary.outEmAberto)}</span>
               </div>
             </div>
 
             <div class="bg-white rounded-xl border border-borderLight p-5 space-y-2">
               <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Recebimentos · Previsto vs. Efetivado</div>
-              <div class="flex items-baseline justify-between">
-                <span class="text-xs text-slate-500">Previsto</span>
-                <span class="font-display font-bold text-lg text-navy-900 tabular-nums">${formatBRL(inPrevisto)}</span>
+              <div class="flex items-baseline justify-between gap-2">
+                <span class="text-xs text-slate-500">Previsto (${summary.inAgendadasCount} agendadas)</span>
+                <span class="font-display font-bold text-lg text-navy-900 tabular-nums">${formatBRL(summary.inPrevisto)}</span>
               </div>
-              <div class="flex items-baseline justify-between">
-                <span class="text-xs text-slate-500">Identificado e liquidado</span>
-                <span class="font-display font-bold text-base text-semGreen-text tabular-nums">${formatBRL(inLiquidado)}</span>
+              <div class="flex items-baseline justify-between gap-2">
+                <span class="text-xs text-slate-500">Identificado e liquidado (${summary.inEfetivadasCount} efetivadas)</span>
+                <span class="font-display font-bold text-base text-semGreen-text tabular-nums">${formatBRL(summary.inEfetivado)}</span>
               </div>
-              <div class="flex items-baseline justify-between pt-2 border-t border-borderSubtle">
-                <span class="text-xs font-semibold text-navy-900">Aguardando identificação</span>
-                <span class="font-display font-bold text-base text-royal-600 tabular-nums">${formatBRL(inPrevisto - inLiquidado)}</span>
+              <div class="flex items-baseline justify-between gap-2 pt-2 border-t border-borderSubtle">
+                <span class="text-xs font-semibold text-navy-900">Aguardando identificação (${summary.inAguardandoCount})</span>
+                <span class="font-display font-bold text-base text-royal-600 tabular-nums">${formatBRL(summary.inAguardando)}</span>
               </div>
             </div>
           </div>
@@ -2493,6 +2595,32 @@
       });
     }
 
+    function computeDirectionSummary(obls) {
+      const cashOut = (obls || []).filter(o => o.direction === 'CASHOUT' && o.status !== 'CANCELLED');
+      const cashIn = (obls || []).filter(o => o.direction === 'CASHIN' && o.status !== 'CANCELLED');
+      const outSettled = cashOut.filter(o => o.status === 'SETTLED');
+      const inSettled = cashIn.filter(o => o.status === 'SETTLED');
+      const outPrevisto = cashOut.reduce((a, o) => a + o.amount.value, 0);
+      const outEfetivado = outSettled.reduce((a, o) => a + o.amount.value, 0);
+      const inPrevisto = cashIn.reduce((a, o) => a + o.amount.value, 0);
+      const inEfetivado = inSettled.reduce((a, o) => a + o.amount.value, 0);
+      return {
+        outPrevisto,
+        outEfetivado,
+        outEmAberto: Math.max(0, outPrevisto - outEfetivado),
+        outAgendadasCount: cashOut.length,
+        outEfetivadasCount: outSettled.length,
+        outEmAbertoCount: cashOut.length - outSettled.length,
+        inPrevisto,
+        inEfetivado,
+        inAguardando: Math.max(0, inPrevisto - inEfetivado),
+        inAgendadasCount: cashIn.length,
+        inEfetivadasCount: inSettled.length,
+        inAguardandoCount: cashIn.length - inSettled.length,
+        totalEfetivadasCount: outSettled.length + inSettled.length,
+      };
+    }
+
     function renderSandboxOutcomeBadge(outcome) {
       const map = {
         'Enviando...': 'bg-royal-50 text-royal-600',
@@ -2516,8 +2644,11 @@
             productId: p.productId,
             segment: p.segment,
             planId: p.planId,
+            planIds: [p.planId],
             items: [],
           });
+        } else if (p.planId && !map.get(key).planIds.includes(p.planId)) {
+          map.get(key).planIds.push(p.planId);
         }
         map.get(key).items.push(p);
       });
@@ -2571,7 +2702,7 @@
       const obls = filterByGlobal(state.obligations, state);
       const countPendingRb = obls.filter(o => o.readback?.state === 'PENDING').length;
       const countFailOrBlocked = obls.filter(o => o.phase === 'Fails' || o.status === 'BLOCKED_NOT_SETTLED' || o.status === 'NOT_SETTLED' || o.status === 'REJECTED' || o.delay?.isDelayed).length;
-      const countSettledOrOk = obls.filter(o => o.status === 'SETTLED' || (o.status === 'SETTLEMENT_REQUESTED' && !o.delay?.isDelayed)).length;
+      const countSettledOrOk = obls.filter(o => o.status === 'SETTLED').length;
 
       const logs = (state.sandboxLogs || []).filter(log => {
         if (state.directionFilter && state.directionFilter !== 'ALL' && log.direction !== state.directionFilter) return false;
@@ -2646,7 +2777,7 @@
               <div class="min-w-0 flex-1">
                 <div class="flex flex-wrap items-baseline gap-2">
                   <span class="font-display font-bold text-sm text-navy-900 truncate">${escapeHtml(labelProduct(group.productId))}</span>
-                  <span class="font-mono text-[10px] text-slate-400">${group.planId}</span>
+                  <span class="font-mono text-[10px] text-slate-400">${(group.planIds || [group.planId]).join(' · ')}</span>
                 </div>
                 <div class="mt-0.5 text-[11px] text-slate-500 tabular-nums">
                   <span>${group.items.length.toLocaleString('pt-BR')} ${group.items.length === 1 ? 'obrigação' : 'obrigações'}</span>
@@ -3219,13 +3350,11 @@
       showToast('Cenário removido do Sandbox.', 'info');
     }
 
-    function syncSandboxPlanForProduct(productId) {
-      const plan = store.getState().plans.find(p => p.identification.owner.productId === productId);
+    function syncSandboxSchemeForPlan(planId) {
+      const plan = store.getState().plans.find(p => p.identification.planId === planId);
       if (!plan) return;
-      const planEl = document.getElementById('sbx-plan');
       const segEl = document.getElementById('sbx-segment');
       const schemeEl = document.getElementById('sbx-scheme');
-      if (planEl) planEl.value = plan.identification.planId;
       if (segEl) segEl.value = plan.segment;
       if (schemeEl) {
         const schemes = getSchemesForSegment(plan.segment);
@@ -3233,6 +3362,18 @@
         schemeEl.innerHTML = schemes.map(sc => `<option value="${sc}" ${sc === preferred ? 'selected' : ''}>${escapeHtml(labelScheme(sc))}</option>`).join('');
         schemeEl.value = preferred;
       }
+    }
+
+    function syncSandboxPlanForProduct(productId) {
+      const prodPlans = store.getState().plans.filter(p => p.identification.owner.productId === productId);
+      if (!prodPlans.length) return;
+      const firstPlan = prodPlans[0];
+      const planEl = document.getElementById('sbx-plan');
+      if (planEl) {
+        planEl.innerHTML = prodPlans.map(pl => `<option value="${pl.identification.planId}">${pl.identification.planId}</option>`).join('');
+        planEl.value = firstPlan.identification.planId;
+      }
+      syncSandboxSchemeForPlan(firstPlan.identification.planId);
     }
 
     function applySandboxPreset(preset) {
@@ -3308,13 +3449,13 @@
                 <div>
                   <label class="block font-semibold text-navy-900 mb-1">Produto Responsável *</label>
                   <select id="sbx-product" name="productId" onchange="syncSandboxPlanForProduct(this.value)" class="w-full bg-canvas border border-borderLight rounded-xl px-3 py-2">
-                    ${state.plans.map(pl => `<option value="${pl.identification.owner.productId}" ${p.productId === pl.identification.owner.productId ? 'selected' : ''}>${labelProduct(pl.identification.owner.productId)} (${pl.segment})</option>`).join('')}
+                    ${getUniqueOwners(state, false).map(ow => `<option value="${ow.productId}" ${p.productId === ow.productId ? 'selected' : ''}>${labelProduct(ow.productId)} (${ow.segment})</option>`).join('')}
                   </select>
                 </div>
                 <div>
                   <label class="block font-semibold text-navy-900 mb-1">Plano de Liquidação *</label>
-                  <select id="sbx-plan" name="planId" class="w-full bg-canvas border border-borderLight rounded-xl px-3 py-2 font-mono">
-                    ${state.plans.map(pl => `<option value="${pl.identification.planId}" ${p.planId === pl.identification.planId ? 'selected' : ''}>${pl.identification.planId}</option>`).join('')}
+                  <select id="sbx-plan" name="planId" onchange="syncSandboxSchemeForPlan(this.value)" class="w-full bg-canvas border border-borderLight rounded-xl px-3 py-2 font-mono">
+                    ${state.plans.filter(pl => pl.identification.owner.productId === p.productId).map(pl => `<option value="${pl.identification.planId}" ${p.planId === pl.identification.planId ? 'selected' : ''}>${pl.identification.planId}</option>`).join('')}
                   </select>
                 </div>
               </div>
