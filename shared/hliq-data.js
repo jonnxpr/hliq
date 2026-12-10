@@ -1,5 +1,5 @@
 /* HLIQ Shared State, Catalog & Seed Data (HLIQ Platform + HLIQ IA) */
-    const STORAGE_KEY = 'hliq_spa_v17_esteira_dash';
+    const STORAGE_KEY = 'hliq_spa_v18_liquidado';
     const HLIQ_SYNC_META_KEY = 'hliq_ia_last_sync';
 
     const EVENT_CATALOG = {
@@ -12,7 +12,7 @@
       OBLIGATION_SETTLED: { label: 'Obrigação Liquidada', scope: 'PUBLICO', kind: 'Evento', desc: 'Liquidação concluída com confirmação financeira.' },
       OBLIGATION_NOT_SETTLED: { label: 'Obrigação Não Liquidada', scope: 'PUBLICO', kind: 'Evento', desc: 'Não liquidada por bloqueio, expiração ou limite de tentativas.' },
       SETTLE_OBLIGATION: { label: 'Liquidação Enviada', scope: 'PUBLICO', kind: 'Comando', desc: 'Obrigação enviada ao arranjo de pagamento para liquidação.' },
-      PAYMENT_DELIVERED: { label: 'Desembolso Efetivado', scope: 'PUBLICO', kind: 'Evento', desc: 'Desembolso efetivado no arranjo.' },
+      PAYMENT_DELIVERED: { label: 'Desembolso Liquidado', scope: 'PUBLICO', kind: 'Evento', desc: 'Desembolso liquidado no arranjo.' },
       PAYMENT_RECEIVED: { label: 'Recebimento Confirmado', scope: 'PUBLICO', kind: 'Evento', desc: 'Recebimento confirmado em Pagamentos ou Conta Reserva.' },
       PAYMENT_FAILED: { label: 'Falha no Pagamento', scope: 'PUBLICO', kind: 'Evento', desc: 'Falha ao efetivar a liquidação no arranjo.' },
       OBLIGATION_REGISTERED: { label: 'Obrigação Registrada', scope: 'INTERNO', kind: 'Evento', desc: 'Obrigação recebida e registrada no HLIQ.' },
@@ -74,7 +74,7 @@
       planStatus: { ACTIVE: 'Ativo', DRAFT: 'Rascunho' },
       orderStatus: {
         SETTLEMENT_REQUESTED: 'Aguardando Retorno',
-        PAYMENT_DELIVERED: 'Efetivada',
+        PAYMENT_DELIVERED: 'Liquidada',
         PAYMENT_RECEIVED: 'Recebida',
         PAYMENT_FAILED: 'Falha no Arranjo',
       },
@@ -841,7 +841,7 @@
           readback: { state: 'NONE', type: null, requestedEvent: null, requestedAt: null, message: '' },
           delay: { isDelayed: false, severity: 'none', reason: '', minutesLate: 0, affectedScheme: null },
           orders: [
-            { orderId: 'ORD-STR-9021', attempt: 1, scheme: 'STR', sentAt: '10:12:40', status: 'PAYMENT_RECEIVED', detail: 'Recebimento identificado e liquidado via STR' },
+            { orderId: 'ORD-STR-9021', attempt: 1, scheme: 'STR', sentAt: '10:12:40', status: 'PAYMENT_RECEIVED', detail: 'Recebimento liquidado via STR' },
           ],
           events: [
             { ts: '10:12:00', name: 'OBLIGATION_REGISTERED', detail: 'Obrigação de recebimento registrada' },
@@ -897,7 +897,7 @@
           readback: { state: 'NONE', type: null, requestedEvent: null, requestedAt: null, message: '' },
           delay: { isDelayed: false, severity: 'none', reason: '', minutesLate: 0, affectedScheme: null },
           orders: [
-            { orderId: 'REC-PIX-9055', attempt: 1, scheme: 'PIX', sentAt: '10:40:18', status: 'PAYMENT_RECEIVED', detail: 'Recebimento de lote identificado e liquidado via Pix' },
+            { orderId: 'REC-PIX-9055', attempt: 1, scheme: 'PIX', sentAt: '10:40:18', status: 'PAYMENT_RECEIVED', detail: 'Recebimento de lote liquidado via Pix' },
           ],
           events: [
             { ts: '10:40:00', name: 'OBLIGATION_REGISTERED', detail: 'Recebimento de lote Consignado registrado' },
@@ -928,7 +928,7 @@
           readback: { state: 'NONE', type: null, requestedEvent: null, requestedAt: null, message: '' },
           delay: { isDelayed: false, severity: 'none', reason: '', minutesLate: 0, affectedScheme: null },
           orders: [
-            { orderId: 'ORD-PIX-9101', attempt: 1, scheme: 'PIX', sentAt: '11:02:14', status: 'PAYMENT_DELIVERED', detail: 'Desembolso ao integrador Solar efetivado via Pix' },
+            { orderId: 'ORD-PIX-9101', attempt: 1, scheme: 'PIX', sentAt: '11:02:14', status: 'PAYMENT_DELIVERED', detail: 'Desembolso ao integrador Solar liquidado via Pix' },
           ],
           events: [
             { ts: '11:02:00', name: 'OBLIGATION_REGISTERED', detail: 'Desembolso Solar a terceiro (integrador) registrado' },
@@ -1015,7 +1015,7 @@
           readback: { state: 'NONE', type: null, requestedEvent: null, requestedAt: null, message: '' },
           delay: { isDelayed: false, severity: 'none', reason: '', minutesLate: 0, affectedScheme: null },
           orders: [
-            { orderId: 'ORD-COR-9115', attempt: 1, scheme: 'CORE_BANKING', sentAt: '11:20:04', status: 'PAYMENT_RECEIVED', detail: 'Aplicação CDB Pós efetivada via Conta Interna' },
+            { orderId: 'ORD-COR-9115', attempt: 1, scheme: 'CORE_BANKING', sentAt: '11:20:04', status: 'PAYMENT_RECEIVED', detail: 'Aplicação CDB Pós liquidada via Conta Interna' },
           ],
           events: [
             { ts: '11:20:00', name: 'OBLIGATION_REGISTERED', detail: 'Aplicação CDB Pós recebida' },
@@ -1189,7 +1189,7 @@
           readback: { state: 'NONE', type: null, requestedEvent: null, requestedAt: null, message: '' },
           delay: { isDelayed: false, severity: 'none', reason: '', minutesLate: 0, affectedScheme: null },
           orders: [
-            { orderId: 'ORD-STR-9140', attempt: 1, scheme: 'STR', sentAt: '11:36:00', status: 'PAYMENT_DELIVERED', detail: 'Liquidação pela diferença de NDF efetivada via TED / STR' },
+            { orderId: 'ORD-STR-9140', attempt: 1, scheme: 'STR', sentAt: '11:36:00', status: 'PAYMENT_DELIVERED', detail: 'Liquidação pela diferença de NDF liquidada via TED / STR' },
           ],
           events: [
             { ts: '11:35:00', name: 'OBLIGATION_REGISTERED', detail: 'Ajuste de NDF / Derivativos registrado' },
@@ -1304,7 +1304,7 @@
           readback: { state: 'NONE', type: null, requestedEvent: null, requestedAt: null, message: '' },
           delay: { isDelayed: false, severity: 'none', reason: '', minutesLate: 0, affectedScheme: null },
           orders: [
-            { orderId: 'ORD-STR-9160', attempt: 1, scheme: 'STR', sentAt: '10:02:10', status: 'PAYMENT_DELIVERED', detail: 'Desembolso Nota BV efetivado via TED / STR' },
+            { orderId: 'ORD-STR-9160', attempt: 1, scheme: 'STR', sentAt: '10:02:10', status: 'PAYMENT_DELIVERED', detail: 'Desembolso Nota BV liquidado via TED / STR' },
           ],
           events: [
             { ts: '10:00:00', name: 'OBLIGATION_REGISTERED', detail: 'Nota Comercial Privada (Nota BV) registrada' },
@@ -1474,7 +1474,7 @@
           readback: { state: 'NONE', type: null, requestedEvent: null, requestedAt: null, message: '' },
           delay: { isDelayed: false, severity: 'none', reason: '', minutesLate: 0, affectedScheme: null },
           orders: [
-            { orderId: 'ORD-COR-9190', attempt: 1, scheme: 'CORE_BANKING', sentAt: '11:08:04', status: 'PAYMENT_DELIVERED', detail: 'Liberação de Conta Garantida efetivada em Conta Interna' },
+            { orderId: 'ORD-COR-9190', attempt: 1, scheme: 'CORE_BANKING', sentAt: '11:08:04', status: 'PAYMENT_DELIVERED', detail: 'Liberação de Conta Garantida liquidada em Conta Interna' },
           ],
           events: [
             { ts: '11:08:00', name: 'OBLIGATION_REGISTERED', detail: 'Desembolso de Conta Garantida (Rotativo PJ) registrado' },
@@ -1662,11 +1662,36 @@
           readback: { state: 'NONE', type: null, requestedEvent: null, requestedAt: null, message: '' },
           delay: { isDelayed: false, severity: 'none', reason: '', minutesLate: 0, affectedScheme: null },
           orders: [
-            { orderId: 'ORD-BPX-9240', attempt: 1, scheme: 'BOLEPIX', sentAt: '11:18:14', status: 'PAYMENT_DELIVERED', detail: 'Desembolso Capital de Giro efetivado via Bolepix' },
+            { orderId: 'ORD-BPX-9240', attempt: 1, scheme: 'BOLEPIX', sentAt: '11:18:14', status: 'PAYMENT_DELIVERED', detail: 'Desembolso Capital de Giro liquidado via Bolepix' },
           ],
           events: [
             { ts: '11:18:00', name: 'OBLIGATION_REGISTERED', detail: 'Desembolso Capital de Giro (Bolepix) registrado' },
-            { ts: '11:18:14', name: 'OBLIGATION_SETTLED', detail: 'Desembolso efetivado via Bolepix' },
+            { ts: '11:18:14', name: 'OBLIGATION_SETTLED', detail: 'Desembolso liquidado via Bolepix' },
+          ],
+        },
+        {
+          obligationId: 'OBL-01JCW23R1C01D141',
+          planId: 'PLN-RECEBIVEIS',
+          planVersion: 2,
+          segment: 'Atacado',
+          owner: { productId: 'RECEBIVEIS', operatorId: 'BV-RECEBIVEIS' },
+          direction: 'CASHIN',
+          settlementPattern: 'IDENTIFIED_RECEIPTS',
+          amount: { value: 865500.0, currency: 'BRL' },
+          debtor: { partyId: 'SACADO-ATACADO-NACIONAL', accountId: 'ACC-BPX-033-865' },
+          creditor: { partyId: 'BV-RECEBIVEIS', accountId: 'ACC-RECEB-DUPLIC' },
+          references: { businessReference: 'DUP-RECEB-1501-41', correlationId: 'CORR-4141' },
+          dueDate: '2027-01-15',
+          expireAt: '2027-01-15T17:00:00-03:00',
+          createdAt: '2027-01-14T15:10:00-03:00',
+          phase: 'Matching',
+          flowStage: 'RECEPCAO_VALIDACAO',
+          status: 'REGISTERED',
+          readback: { state: 'NONE', type: null, requestedEvent: null, requestedAt: null, message: '' },
+          delay: { isDelayed: false, severity: 'none', reason: '', minutesLate: 0, affectedScheme: null },
+          orders: [],
+          events: [
+            { ts: '15:10:00', name: 'OBLIGATION_REGISTERED', detail: 'Recebimento de duplicatas registrado para 15/01/2027' },
           ],
         },
       ];

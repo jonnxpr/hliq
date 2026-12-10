@@ -286,29 +286,56 @@
       });
     }
 
+    const HLIQ_TODAY_ISO = '2027-01-14';
+    const HLIQ_TOMORROW_ISO = '2027-01-15';
+
     function computeDirectionSummary(obls) {
-      const cashOut = (obls || []).filter(o => o.direction === 'CASHOUT' && o.status !== 'CANCELLED');
-      const cashIn = (obls || []).filter(o => o.direction === 'CASHIN' && o.status !== 'CANCELLED');
-      const outSettled = cashOut.filter(o => o.status === 'SETTLED');
-      const inSettled = cashIn.filter(o => o.status === 'SETTLED');
-      const outPrevisto = cashOut.reduce((a, o) => a + o.amount.value, 0);
-      const outEfetivado = outSettled.reduce((a, o) => a + o.amount.value, 0);
-      const inPrevisto = cashIn.reduce((a, o) => a + o.amount.value, 0);
-      const inEfetivado = inSettled.reduce((a, o) => a + o.amount.value, 0);
+      const active = (obls || []).filter(o => o.status !== 'CANCELLED');
+      const todayObls = active.filter(o => !o.dueDate || o.dueDate <= HLIQ_TODAY_ISO);
+      const tomorrowObls = active.filter(o => o.dueDate && o.dueDate > HLIQ_TODAY_ISO);
+
+      const cashOutHoje = todayObls.filter(o => o.direction === 'CASHOUT');
+      const cashInHoje = todayObls.filter(o => o.direction === 'CASHIN');
+      const cashOutAmanha = tomorrowObls.filter(o => o.direction === 'CASHOUT');
+      const cashInAmanha = tomorrowObls.filter(o => o.direction === 'CASHIN');
+
+      const outSettled = cashOutHoje.filter(o => o.status === 'SETTLED');
+      const inSettled = cashInHoje.filter(o => o.status === 'SETTLED');
+      const allSettled = active.filter(o => o.status === 'SETTLED');
+
+      const sumVal = (arr) => arr.reduce((a, o) => a + o.amount.value, 0);
+      const outPrevisto = sumVal(cashOutHoje);
+      const outLiquidado = sumVal(outSettled);
+      const outPrevistoAmanha = sumVal(cashOutAmanha);
+      const inPrevisto = sumVal(cashInHoje);
+      const inLiquidado = sumVal(inSettled);
+      const inPrevistoAmanha = sumVal(cashInAmanha);
+
       return {
         outPrevisto,
-        outEfetivado,
-        outEmAberto: Math.max(0, outPrevisto - outEfetivado),
-        outAgendadasCount: cashOut.length,
-        outEfetivadasCount: outSettled.length,
-        outEmAbertoCount: cashOut.length - outSettled.length,
+        outLiquidado,
+        outEmAberto: Math.max(0, outPrevisto - outLiquidado),
+        outAgendadasCount: cashOutHoje.length,
+        outLiquidadasCount: outSettled.length,
+        outEmAbertoCount: cashOutHoje.length - outSettled.length,
+        outPrevistoAmanha,
+        outAmanhaCount: cashOutAmanha.length,
         inPrevisto,
-        inEfetivado,
-        inAguardando: Math.max(0, inPrevisto - inEfetivado),
-        inAgendadasCount: cashIn.length,
-        inEfetivadasCount: inSettled.length,
-        inAguardandoCount: cashIn.length - inSettled.length,
-        totalEfetivadasCount: outSettled.length + inSettled.length,
+        inLiquidado,
+        inEmAberto: Math.max(0, inPrevisto - inLiquidado),
+        inAgendadasCount: cashInHoje.length,
+        inLiquidadasCount: inSettled.length,
+        inEmAbertoCount: cashInHoje.length - inSettled.length,
+        inPrevistoAmanha,
+        inAmanhaCount: cashInAmanha.length,
+        totalAtivasCount: active.length,
+        totalHojeCount: todayObls.length,
+        totalAmanhaCount: tomorrowObls.length,
+        totalOutAtivasCount: cashOutHoje.length + cashOutAmanha.length,
+        totalInAtivasCount: cashInHoje.length + cashInAmanha.length,
+        totalPrevistoGeral: sumVal(active),
+        totalLiquidadoGeral: sumVal(allSettled),
+        totalLiquidadasCount: allSettled.length,
       };
     }
 
@@ -335,32 +362,6 @@
       });
     }
 
-    function computeDirectionSummary(obls) {
-      const cashOut = (obls || []).filter(o => o.direction === 'CASHOUT' && o.status !== 'CANCELLED');
-      const cashIn = (obls || []).filter(o => o.direction === 'CASHIN' && o.status !== 'CANCELLED');
-      const outSettled = cashOut.filter(o => o.status === 'SETTLED');
-      const inSettled = cashIn.filter(o => o.status === 'SETTLED');
-      const outPrevisto = cashOut.reduce((a, o) => a + o.amount.value, 0);
-      const outEfetivado = outSettled.reduce((a, o) => a + o.amount.value, 0);
-      const inPrevisto = cashIn.reduce((a, o) => a + o.amount.value, 0);
-      const inEfetivado = inSettled.reduce((a, o) => a + o.amount.value, 0);
-      return {
-        outPrevisto,
-        outEfetivado,
-        outEmAberto: Math.max(0, outPrevisto - outEfetivado),
-        outAgendadasCount: cashOut.length,
-        outEfetivadasCount: outSettled.length,
-        outEmAbertoCount: cashOut.length - outSettled.length,
-        inPrevisto,
-        inEfetivado,
-        inAguardando: Math.max(0, inPrevisto - inEfetivado),
-        inAgendadasCount: cashIn.length,
-        inEfetivadasCount: inSettled.length,
-        inAguardandoCount: cashIn.length - inSettled.length,
-        totalEfetivadasCount: outSettled.length + inSettled.length,
-      };
-    }
-
     function filterReserveByGlobal(entries, state) {
       // Conta Reserva (Bolsão) recebe exclusivamente entradas (Recebimentos / CASHIN)
       if (state.directionFilter === 'CASHOUT') return [];
@@ -374,32 +375,6 @@
         ].join(' ').toLowerCase();
         return hay.includes(q);
       });
-    }
-
-    function computeDirectionSummary(obls) {
-      const cashOut = (obls || []).filter(o => o.direction === 'CASHOUT' && o.status !== 'CANCELLED');
-      const cashIn = (obls || []).filter(o => o.direction === 'CASHIN' && o.status !== 'CANCELLED');
-      const outSettled = cashOut.filter(o => o.status === 'SETTLED');
-      const inSettled = cashIn.filter(o => o.status === 'SETTLED');
-      const outPrevisto = cashOut.reduce((a, o) => a + o.amount.value, 0);
-      const outEfetivado = outSettled.reduce((a, o) => a + o.amount.value, 0);
-      const inPrevisto = cashIn.reduce((a, o) => a + o.amount.value, 0);
-      const inEfetivado = inSettled.reduce((a, o) => a + o.amount.value, 0);
-      return {
-        outPrevisto,
-        outEfetivado,
-        outEmAberto: Math.max(0, outPrevisto - outEfetivado),
-        outAgendadasCount: cashOut.length,
-        outEfetivadasCount: outSettled.length,
-        outEmAbertoCount: cashOut.length - outSettled.length,
-        inPrevisto,
-        inEfetivado,
-        inAguardando: Math.max(0, inPrevisto - inEfetivado),
-        inAgendadasCount: cashIn.length,
-        inEfetivadasCount: inSettled.length,
-        inAguardandoCount: cashIn.length - inSettled.length,
-        totalEfetivadasCount: outSettled.length + inSettled.length,
-      };
     }
 
     function filterEventBusByGlobal(eventBus, state, filteredObls) {
@@ -1153,11 +1128,91 @@
                       <span class="text-teal-700 font-medium">↙ ${r.dirCounts.CASHIN} (${formatCompactBRL(r.dirVols.CASHIN)})</span>
                     ` : ''}
                   </div>
-                  ${r.totalCount > 0 ? `<span class="text-semGreen-text font-medium">${r.settledCount} efetivada(s)</span>` : ''}
+                  ${r.totalCount > 0 ? `<span class="text-semGreen-text font-medium">${r.settledCount} liquidada(s)</span>` : ''}
                 </div>
               </div>
             `;
           }).join('')}
+        </div>
+      `;
+    }
+
+    function renderConciliationPieCard({ title, previsto, liquidado, emAberto, agendadasCount, liquidadasCount, emAbertoCount, previstoAmanha, amanhaCount, settledColor, openColor, openTextClass }) {
+      const hasData = previsto > 0;
+      const settledRatio = hasData ? Math.max(0, Math.min(1, liquidado / previsto)) : 0;
+      const openRatio = hasData ? Math.max(0, 1 - settledRatio) : 0;
+      const settledPctStr = (settledRatio * 100).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+      const openPctStr = (openRatio * 100).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+
+      const r = 54;
+      const cx = 80;
+      const cy = 80;
+      const circ = 2 * Math.PI * r;
+      const settledDash = settledRatio * circ;
+      const openDash = openRatio * circ;
+
+      return `
+        <div class="bg-white rounded-xl border border-borderLight p-5 flex flex-col justify-between gap-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h2 class="font-display font-bold text-sm sm:text-base text-navy-900">${escapeHtml(title)}</h2>
+            <span class="px-2 py-0.5 rounded-md bg-canvas border border-borderSubtle text-[10px] font-semibold text-slate-500 tabular-nums">Hoje · 14/01</span>
+          </div>
+
+          <div class="flex flex-col sm:flex-row items-center gap-5">
+            <!-- Gráfico de Pizza / Donut SVG -->
+            <div class="relative w-36 h-36 shrink-0">
+              <svg viewBox="0 0 160 160" class="w-full h-full -rotate-90" role="img" aria-label="${escapeHtml(title)}: ${settledPctStr}% liquidado">
+                <circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="#EEF2F9" stroke-width="24" />
+                ${hasData && openRatio > 0 ? `
+                  <circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${openColor}" stroke-width="24"
+                    stroke-dasharray="${openDash.toFixed(2)} ${circ.toFixed(2)}"
+                    stroke-dashoffset="${(-settledDash).toFixed(2)}">
+                    <title>Em aberto: ${formatBRL(emAberto)} (${emAbertoCount} obr. · ${openPctStr}%)</title>
+                  </circle>
+                ` : ''}
+                ${hasData && settledRatio > 0 ? `
+                  <circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${settledColor}" stroke-width="24"
+                    stroke-dasharray="${settledDash.toFixed(2)} ${circ.toFixed(2)}"
+                    stroke-dashoffset="0">
+                    <title>Liquidado: ${formatBRL(liquidado)} (${liquidadasCount} obr. · ${settledPctStr}%)</title>
+                  </circle>
+                ` : ''}
+              </svg>
+              <div class="absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none">
+                <span class="font-display font-bold text-lg text-navy-900 tabular-nums leading-none">${hasData ? `${settledPctStr}%` : '0%'}</span>
+                <span class="text-[10px] text-slate-500 mt-1">liquidado</span>
+              </div>
+            </div>
+
+            <!-- Detalhamento alinhado à Conciliação -->
+            <div class="w-full flex-1 space-y-2.5 text-xs min-w-0">
+              <div class="flex items-baseline justify-between gap-2 pb-2 border-b border-borderSubtle">
+                <span class="text-slate-500">Previsto (${agendadasCount} agendadas)</span>
+                <span class="font-display font-bold text-sm text-navy-900 tabular-nums">${formatBRL(previsto)}</span>
+              </div>
+
+              <div class="flex items-center justify-between gap-2">
+                <span class="inline-flex items-center gap-2 text-slate-600 min-w-0">
+                  <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${settledColor}"></span>
+                  <span class="truncate">Liquidado (${liquidadasCount} · ${settledPctStr}%)</span>
+                </span>
+                <span class="font-display font-bold text-sm text-semGreen-text tabular-nums shrink-0">${formatBRL(liquidado)}</span>
+              </div>
+
+              <div class="flex items-center justify-between gap-2">
+                <span class="inline-flex items-center gap-2 text-slate-600 min-w-0">
+                  <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${openColor}"></span>
+                  <span class="truncate">Em aberto (${emAbertoCount} · ${openPctStr}%)</span>
+                </span>
+                <span class="font-display font-bold text-sm ${openTextClass} tabular-nums shrink-0">${formatBRL(emAberto)}</span>
+              </div>
+
+              <div class="pt-2 border-t border-borderSubtle flex items-baseline justify-between gap-2 text-[11px]">
+                <span class="text-slate-500">Previsto amanhã (15/01 · ${amanhaCount})</span>
+                <span class="font-semibold text-navy-900 tabular-nums">${formatBRL(previstoAmanha)}</span>
+              </div>
+            </div>
+          </div>
         </div>
       `;
     }
@@ -1204,9 +1259,9 @@
               <div>
                 <div class="flex items-center justify-between gap-2">
                   <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Desembolsos</span>
-                  ${state.directionFilter === 'CASHOUT' ? '<span class="text-[10px] font-semibold text-navy-800">Filtrado</span>' : '<span class="text-[10px] font-semibold text-semGreen-text">Efetivado</span>'}
+                  ${state.directionFilter === 'CASHOUT' ? '<span class="text-[10px] font-semibold text-navy-800">Filtrado</span>' : '<span class="text-[10px] font-semibold text-semGreen-text">Liquidado</span>'}
                 </div>
-                <div class="font-display font-bold text-xl xl:text-2xl text-navy-900 tabular-nums mt-1.5 truncate" title="${formatBRL(summary.outEfetivado)}">${formatBRL(summary.outEfetivado)}</div>
+                <div class="font-display font-bold text-xl xl:text-2xl text-navy-900 tabular-nums mt-1.5 truncate" title="${formatBRL(summary.outLiquidado)}">${formatBRL(summary.outLiquidado)}</div>
               </div>
               <div class="mt-2.5 pt-2 border-t border-borderSubtle space-y-1 text-xs">
                 <div class="flex items-baseline justify-between gap-2">
@@ -1214,7 +1269,7 @@
                   <span class="font-semibold text-navy-900 tabular-nums truncate" title="${formatBRL(summary.outPrevisto)}">${formatBRL(summary.outPrevisto)}</span>
                 </div>
                 <div class="text-[11px] text-slate-500 tabular-nums">
-                  <strong class="font-semibold text-navy-900">${summary.outAgendadasCount}</strong> agendadas · <strong class="font-semibold text-semGreen-text">${summary.outEfetivadasCount}</strong> efetivadas
+                  <strong class="font-semibold text-navy-900">${summary.outAgendadasCount}</strong> agendadas · <strong class="font-semibold text-semGreen-text">${summary.outLiquidadasCount}</strong> liquidadas
                 </div>
               </div>
             </div>
@@ -1223,9 +1278,9 @@
               <div>
                 <div class="flex items-center justify-between gap-2">
                   <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Recebimentos</span>
-                  ${state.directionFilter === 'CASHIN' ? '<span class="text-[10px] font-semibold text-teal-700">Filtrado</span>' : '<span class="text-[10px] font-semibold text-teal-700">Identificado e liquidado</span>'}
+                  ${state.directionFilter === 'CASHIN' ? '<span class="text-[10px] font-semibold text-teal-700">Filtrado</span>' : '<span class="text-[10px] font-semibold text-teal-700">Liquidado</span>'}
                 </div>
-                <div class="font-display font-bold text-xl xl:text-2xl text-teal-700 tabular-nums mt-1.5 truncate" title="${formatBRL(summary.inEfetivado)}">${formatBRL(summary.inEfetivado)}</div>
+                <div class="font-display font-bold text-xl xl:text-2xl text-teal-700 tabular-nums mt-1.5 truncate" title="${formatBRL(summary.inLiquidado)}">${formatBRL(summary.inLiquidado)}</div>
               </div>
               <div class="mt-2.5 pt-2 border-t border-borderSubtle space-y-1 text-xs">
                 <div class="flex items-baseline justify-between gap-2">
@@ -1233,7 +1288,7 @@
                   <span class="font-semibold text-navy-900 tabular-nums truncate" title="${formatBRL(summary.inPrevisto)}">${formatBRL(summary.inPrevisto)}</span>
                 </div>
                 <div class="text-[11px] text-slate-500 tabular-nums">
-                  <strong class="font-semibold text-navy-900">${summary.inAgendadasCount}</strong> agendadas · <strong class="font-semibold text-teal-700">${summary.inEfetivadasCount}</strong> efetivadas
+                  <strong class="font-semibold text-navy-900">${summary.inAgendadasCount}</strong> agendadas · <strong class="font-semibold text-teal-700">${summary.inLiquidadasCount}</strong> liquidadas
                 </div>
               </div>
             </div>
@@ -1249,6 +1304,38 @@
               <div class="font-display font-bold text-2xl text-semRed-text tabular-nums mt-1.5">${delayed.length}</div>
               <div class="text-xs text-slate-500 mt-1">${blockedRb.length} bloqueada(s) no readback</div>
             </div>
+          </div>
+
+          <!-- Gráficos de Pizza: Previsto vs. Liquidado (Desembolsos & Recebimentos) -->
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            ${renderConciliationPieCard({
+              title: 'Desembolsos · Previsto vs. Liquidado',
+              previsto: summary.outPrevisto,
+              liquidado: summary.outLiquidado,
+              emAberto: summary.outEmAberto,
+              agendadasCount: summary.outAgendadasCount,
+              liquidadasCount: summary.outLiquidadasCount,
+              emAbertoCount: summary.outEmAbertoCount,
+              previstoAmanha: summary.outPrevistoAmanha,
+              amanhaCount: summary.outAmanhaCount,
+              settledColor: '#1E7A50',
+              openColor: '#D9822B',
+              openTextClass: 'text-semAmber-text',
+            })}
+            ${renderConciliationPieCard({
+              title: 'Recebimentos · Previsto vs. Liquidado',
+              previsto: summary.inPrevisto,
+              liquidado: summary.inLiquidado,
+              emAberto: summary.inEmAberto,
+              agendadasCount: summary.inAgendadasCount,
+              liquidadasCount: summary.inLiquidadasCount,
+              emAbertoCount: summary.inEmAbertoCount,
+              previstoAmanha: summary.inPrevistoAmanha,
+              amanhaCount: summary.inAmanhaCount,
+              settledColor: '#0D9488',
+              openColor: '#2F6BFF',
+              openTextClass: 'text-royal-600',
+            })}
           </div>
 
           <!-- Esteira Operacional (4 Fases) -->
@@ -1279,7 +1366,7 @@
               <div>
                 <h2 class="font-display font-bold text-base text-navy-900">Obrigações por Plano</h2>
                 <p class="text-[11px] text-slate-500 mt-0.5 tabular-nums">
-                  Previsto: <strong class="text-navy-900">${formatBRL(summary.outPrevisto + summary.inPrevisto)}</strong> (${summary.outAgendadasCount + summary.inAgendadasCount} agendadas · ${summary.outAgendadasCount} desemb. · ${summary.inAgendadasCount} receb.) · Efetivado: <strong class="text-semGreen-text">${formatBRL(summary.outEfetivado + summary.inEfetivado)}</strong> (${summary.totalEfetivadasCount})
+                  Total ativo: <strong class="text-navy-900">${formatBRL(summary.totalPrevistoGeral)}</strong> (${summary.totalAtivasCount} obrigações · ${summary.totalHojeCount} hoje · ${summary.totalAmanhaCount} amanhã) · Liquidadas: <strong class="text-semGreen-text">${formatBRL(summary.totalLiquidadoGeral)}</strong> (${summary.totalLiquidadasCount})
                 </p>
               </div>
               <div class="flex flex-wrap items-center gap-3">
@@ -2117,40 +2204,60 @@
         <div class="space-y-6">
           <div>
             <h1 class="font-display font-bold text-xl sm:text-2xl text-navy-900">Conciliação & Exceções</h1>
-            <p class="text-xs text-slate-500 mt-0.5">Previsto vs. efetivado no dia, Conta Reserva e exceções.</p>
+            <p class="text-xs text-slate-500 mt-0.5">Previsto vs. liquidado no dia, projeção para amanhã, Conta Reserva e exceções.</p>
           </div>
 
-          <!-- Resumo Previsto vs. Efetivado -->
+          <!-- Resumo Previsto vs. Liquidado + Projeção de Amanhã -->
           <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div class="bg-white rounded-xl border border-borderLight p-5 space-y-2">
-              <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Desembolsos · Previsto vs. Efetivado</div>
-              <div class="flex items-baseline justify-between gap-2">
-                <span class="text-xs text-slate-500">Previsto (${summary.outAgendadasCount} agendadas)</span>
-                <span class="font-display font-bold text-lg text-navy-900 tabular-nums">${formatBRL(summary.outPrevisto)}</span>
+            <div class="bg-white rounded-xl border border-borderLight p-5 flex flex-col justify-between gap-4">
+              <div class="space-y-2.5">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Desembolsos · Previsto vs. Liquidado</span>
+                  <span class="px-2 py-0.5 rounded-md bg-canvas border border-borderSubtle text-[10px] font-semibold text-slate-500 tabular-nums">Hoje · 14/01</span>
+                </div>
+                <div class="flex items-baseline justify-between gap-2">
+                  <span class="text-xs text-slate-500">Previsto (${summary.outAgendadasCount} agendadas)</span>
+                  <span class="font-display font-bold text-lg text-navy-900 tabular-nums">${formatBRL(summary.outPrevisto)}</span>
+                </div>
+                <div class="flex items-baseline justify-between gap-2">
+                  <span class="text-xs text-slate-500">Liquidado (${summary.outLiquidadasCount} liquidadas)</span>
+                  <span class="font-display font-bold text-base text-semGreen-text tabular-nums">${formatBRL(summary.outLiquidado)}</span>
+                </div>
+                <div class="flex items-baseline justify-between gap-2 pt-2 border-t border-borderSubtle">
+                  <span class="text-xs font-semibold text-navy-900">Em aberto (${summary.outEmAbertoCount})</span>
+                  <span class="font-display font-bold text-base text-semAmber-text tabular-nums">${formatBRL(summary.outEmAberto)}</span>
+                </div>
               </div>
-              <div class="flex items-baseline justify-between gap-2">
-                <span class="text-xs text-slate-500">Efetivado (${summary.outEfetivadasCount} efetivadas)</span>
-                <span class="font-display font-bold text-base text-semGreen-text tabular-nums">${formatBRL(summary.outEfetivado)}</span>
-              </div>
-              <div class="flex items-baseline justify-between gap-2 pt-2 border-t border-borderSubtle">
-                <span class="text-xs font-semibold text-navy-900">Em aberto (${summary.outEmAbertoCount})</span>
-                <span class="font-display font-bold text-base text-semAmber-text tabular-nums">${formatBRL(summary.outEmAberto)}</span>
+
+              <div class="rounded-lg bg-canvas/70 border border-borderSubtle px-3.5 py-2.5 flex flex-wrap items-baseline justify-between gap-2">
+                <span class="text-xs text-slate-600">Previsto para amanhã <span class="text-slate-400">(15/01 · ${summary.outAmanhaCount} agendadas)</span></span>
+                <span class="font-display font-bold text-sm text-navy-900 tabular-nums">${formatBRL(summary.outPrevistoAmanha)}</span>
               </div>
             </div>
 
-            <div class="bg-white rounded-xl border border-borderLight p-5 space-y-2">
-              <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Recebimentos · Previsto vs. Efetivado</div>
-              <div class="flex items-baseline justify-between gap-2">
-                <span class="text-xs text-slate-500">Previsto (${summary.inAgendadasCount} agendadas)</span>
-                <span class="font-display font-bold text-lg text-navy-900 tabular-nums">${formatBRL(summary.inPrevisto)}</span>
+            <div class="bg-white rounded-xl border border-borderLight p-5 flex flex-col justify-between gap-4">
+              <div class="space-y-2.5">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Recebimentos · Previsto vs. Liquidado</span>
+                  <span class="px-2 py-0.5 rounded-md bg-canvas border border-borderSubtle text-[10px] font-semibold text-slate-500 tabular-nums">Hoje · 14/01</span>
+                </div>
+                <div class="flex items-baseline justify-between gap-2">
+                  <span class="text-xs text-slate-500">Previsto (${summary.inAgendadasCount} agendadas)</span>
+                  <span class="font-display font-bold text-lg text-navy-900 tabular-nums">${formatBRL(summary.inPrevisto)}</span>
+                </div>
+                <div class="flex items-baseline justify-between gap-2">
+                  <span class="text-xs text-slate-500">Liquidado (${summary.inLiquidadasCount} liquidadas)</span>
+                  <span class="font-display font-bold text-base text-semGreen-text tabular-nums">${formatBRL(summary.inLiquidado)}</span>
+                </div>
+                <div class="flex items-baseline justify-between gap-2 pt-2 border-t border-borderSubtle">
+                  <span class="text-xs font-semibold text-navy-900">Em aberto (${summary.inEmAbertoCount})</span>
+                  <span class="font-display font-bold text-base text-royal-600 tabular-nums">${formatBRL(summary.inEmAberto)}</span>
+                </div>
               </div>
-              <div class="flex items-baseline justify-between gap-2">
-                <span class="text-xs text-slate-500">Identificado e liquidado (${summary.inEfetivadasCount} efetivadas)</span>
-                <span class="font-display font-bold text-base text-semGreen-text tabular-nums">${formatBRL(summary.inEfetivado)}</span>
-              </div>
-              <div class="flex items-baseline justify-between gap-2 pt-2 border-t border-borderSubtle">
-                <span class="text-xs font-semibold text-navy-900">Aguardando identificação (${summary.inAguardandoCount})</span>
-                <span class="font-display font-bold text-base text-royal-600 tabular-nums">${formatBRL(summary.inAguardando)}</span>
+
+              <div class="rounded-lg bg-canvas/70 border border-borderSubtle px-3.5 py-2.5 flex flex-wrap items-baseline justify-between gap-2">
+                <span class="text-xs text-slate-600">Previsto para amanhã <span class="text-slate-400">(15/01 · ${summary.inAmanhaCount} agendadas)</span></span>
+                <span class="font-display font-bold text-sm text-navy-900 tabular-nums">${formatBRL(summary.inPrevistoAmanha)}</span>
               </div>
             </div>
           </div>
@@ -2572,32 +2679,6 @@
       });
     }
 
-    function computeDirectionSummary(obls) {
-      const cashOut = (obls || []).filter(o => o.direction === 'CASHOUT' && o.status !== 'CANCELLED');
-      const cashIn = (obls || []).filter(o => o.direction === 'CASHIN' && o.status !== 'CANCELLED');
-      const outSettled = cashOut.filter(o => o.status === 'SETTLED');
-      const inSettled = cashIn.filter(o => o.status === 'SETTLED');
-      const outPrevisto = cashOut.reduce((a, o) => a + o.amount.value, 0);
-      const outEfetivado = outSettled.reduce((a, o) => a + o.amount.value, 0);
-      const inPrevisto = cashIn.reduce((a, o) => a + o.amount.value, 0);
-      const inEfetivado = inSettled.reduce((a, o) => a + o.amount.value, 0);
-      return {
-        outPrevisto,
-        outEfetivado,
-        outEmAberto: Math.max(0, outPrevisto - outEfetivado),
-        outAgendadasCount: cashOut.length,
-        outEfetivadasCount: outSettled.length,
-        outEmAbertoCount: cashOut.length - outSettled.length,
-        inPrevisto,
-        inEfetivado,
-        inAguardando: Math.max(0, inPrevisto - inEfetivado),
-        inAgendadasCount: cashIn.length,
-        inEfetivadasCount: inSettled.length,
-        inAguardandoCount: cashIn.length - inSettled.length,
-        totalEfetivadasCount: outSettled.length + inSettled.length,
-      };
-    }
-
     function renderSandboxOutcomeBadge(outcome) {
       const map = {
         'Enviando...': 'bg-royal-50 text-royal-600',
@@ -2920,7 +3001,7 @@
                   class="bg-white hover:bg-semGreen-bg/30 border border-borderLight hover:border-semGreen-text/40 rounded-xl p-4 flex items-center justify-between gap-3 transition cursor-pointer">
                   <div class="min-w-0">
                     <div class="font-display font-bold text-sm text-navy-900">Liquidadas</div>
-                    <div class="text-[11px] text-slate-500">Validadas e efetivadas</div>
+                    <div class="text-[11px] text-slate-500">Validadas e liquidadas</div>
                   </div>
                   <div class="font-display font-bold text-2xl text-semGreen-text tabular-nums shrink-0">${countSettledOrOk}</div>
                 </div>
@@ -3222,7 +3303,7 @@
         scheme: profile.scheme,
         sentAt: ts,
         status: profile.direction === 'CASHIN' ? 'PAYMENT_RECEIVED' : 'PAYMENT_DELIVERED',
-        detail: `${labelDirection(profile.direction)} efetivado via ${labelScheme(profile.scheme)}`,
+        detail: `${labelDirection(profile.direction)} liquidado via ${labelScheme(profile.scheme)}`,
       });
       baseObl.events.unshift(
         { ts, name: 'OBLIGATION_SETTLED', detail: `${labelDirection(profile.direction)} liquidado e notificado a ${prodLabel}` },
