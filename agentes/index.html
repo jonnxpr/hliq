@@ -60,7 +60,7 @@
     /* =========================================================================
        1. CATÁLOGO DE FERRAMENTAS OPCIONAIS DO HLIQ (PERMISSÕES) & TEMPLATES
        ========================================================================= */
-    const AGENTS_STORE_KEY = 'hliq_ia_agents_v2';
+    const AGENTS_STORE_KEY = 'hliq_ia_agents_v3';
 
     const TOOL_GROUPS = [
       {
@@ -184,12 +184,12 @@
       },
       {
         id: 'tpl-fallback',
-        label: 'Fallback Pix → TED',
-        name: 'Fallback automático de arranjo (Pix → TED / STR)',
+        label: 'Fallback de Arranjo',
+        name: 'Fallback automático de arranjo (Pix / Bolepix → TED / STR)',
         productId: 'ALL',
         directionScope: 'CASHOUT',
         triggerType: 'EVENT',
-        triggerDetail: 'Falha ou lentidão no Pix',
+        triggerDetail: 'Falha ou lentidão no arranjo primário',
         governance: 'AUTO',
         tools: ['TRIGGER_SCHEME_FALLBACK', 'ALERT_SLA_DELAY'],
         instruction: 'Detectar falha ou atraso no arranjo primário, acionar automaticamente o próximo arranjo previsto no Plano de Liquidação dentro do limite de tentativas e escalonar alerta operacional.',
@@ -217,7 +217,13 @@
       },
     ];
 
-    function createInitialAgentsStore() {
+    function createInitialAgentsStore(baseHliq) {
+      const st = baseHliq || loadHliqState();
+      const derivObl = (st.obligations || []).find(o => o.obligationId === 'OBL-01JCVY6K2D01DV22');
+      const derivRef = derivObl ? derivObl.references.businessReference : 'NDF-USD-2026-615';
+      const derivAmt = derivObl ? formatBRL(derivObl.amount.value) : formatBRL(780000);
+      const rodasCount = (st.obligations || []).filter(o => o.owner.productId === 'VEICULOS').length;
+
       return {
         activeTab: 'agents',
         segmentFilter: 'Todos',
@@ -323,13 +329,13 @@
             ts: '11:37:05',
             date: '14/01/2027',
             status: 'COMPLETED',
-            summary: '1 notificação disparada para Mesa CIB (NDF-USD-2026-615 · R$ 1.850.000,00).',
+            summary: `1 notificação disparada para Mesa CIB (${derivRef} · ${derivAmt}).`,
             affectedCount: 1,
             steps: [
-              { title: '1. Ouvir liquidação de Derivativos', detail: 'Detectada obrigação OBL-01JCVY6K2D01DV22 (NDF-USD-2026-615) liquidada via TED / STR.' },
-              { title: '2. Notificar Mesa CIB e cliente', detail: 'Aviso enviado com valor de R$ 1.850.000,00 e confirmação financeira.' },
+              { title: '1. Ouvir liquidação de Derivativos', detail: `Detectada obrigação OBL-01JCVY6K2D01DV22 (${derivRef}) liquidada via TED / STR.` },
+              { title: '2. Notificar Mesa CIB e cliente', detail: `Aviso enviado com valor de ${derivAmt} e confirmação financeira.` },
             ],
-            notificationPreview: 'CIB Derivativos · Ajuste NDF-USD-2026-615 (OBL-01JCVY6K2D01DV22) liquidado via TED / STR no valor de R$ 1.850.000,00.',
+            notificationPreview: `CIB Derivativos · Ajuste ${derivRef} (OBL-01JCVY6K2D01DV22) liquidado via TED / STR no valor de ${derivAmt}.`,
           },
           {
             id: 'run-init-01',
@@ -343,7 +349,7 @@
             summary: 'Nenhum contrato portado elegível nesta verificação.',
             affectedCount: 0,
             steps: [
-              { title: '1. Receber aviso de portabilidade', detail: 'Verificadas 3 obrigações de Rodas / Veículos.' },
+              { title: '1. Receber aviso de portabilidade', detail: `Verificadas ${rodasCount} obrigações de Rodas / Veículos.` },
               { title: '2. Identificar contrato em aberto', detail: '0 obrigações com sinalização de portabilidade em aberto.' },
             ],
           },
@@ -351,21 +357,22 @@
       };
     }
 
+    let hliqState = loadHliqState();
+
     function loadAgentsStore() {
       try {
         const raw = localStorage.getItem(AGENTS_STORE_KEY);
         if (raw) {
           const parsed = JSON.parse(raw);
           if (parsed && Array.isArray(parsed.agents)) {
-            return Object.assign(createInitialAgentsStore(), parsed);
+            return Object.assign(createInitialAgentsStore(hliqState), parsed);
           }
         }
       } catch {}
-      return createInitialAgentsStore();
+      return createInitialAgentsStore(hliqState);
     }
 
     let appStore = loadAgentsStore();
-    let hliqState = loadHliqState();
     let runningState = null; // { agentId, stepIndex }
     let modalDraftSteps = []; // Etapas editáveis livremente no modal
 
@@ -571,7 +578,7 @@
           note: matched.length ? `${matched.length} obrigação(ões) elegível(is) para fallback de arranjo.` : 'Nenhuma obrigação elegível para fallback.',
           items: matched.map(o => {
             const plan = state.plans.find(p => p.identification.planId === o.planId);
-            const allowed = plan ? plan.routing.allowedScheme : ['PIX', 'STR'];
+            const allowed = plan ? plan.routing.allowedScheme : (o.segment === 'Atacado' ? ['BOLEPIX', 'STR'] : ['PIX', 'STR']);
             const last = o.orders[o.orders.length - 1];
             const nextSc = allowed.find(sc => sc !== last?.scheme) || allowed[0];
             return toItem(o, `${last ? labelScheme(last.scheme) : 'Arranjo atual'} → ${labelScheme(nextSc)}`);
@@ -790,7 +797,7 @@
               const obl = s.obligations.find(o => o.obligationId === id);
               if (!obl || obl.status !== 'SCHEDULED_WINDOW' || (obl.readback && obl.readback.state !== 'NONE')) return;
               const plan = s.plans.find(p => p.identification.planId === obl.planId);
-              const scheme = plan ? plan.routing.allowedScheme[0] : 'PIX';
+              const scheme = plan ? plan.routing.allowedScheme[0] : (obl.segment === 'Atacado' ? 'BOLEPIX' : 'PIX');
               obl.phase = 'Settlement';
               obl.flowStage = 'EXECUCAO_PAYMENTS';
               obl.status = 'SETTLEMENT_REQUESTED';
@@ -821,7 +828,7 @@
               if (!obl || obl.status === 'SETTLED' || obl.status === 'CANCELLED') return;
               const plan = s.plans.find(p => p.identification.planId === obl.planId);
               const maxAtt = plan ? plan.policies.retry.maximumAttempts : 3;
-              const allowed = plan ? plan.routing.allowedScheme : ['PIX', 'STR'];
+              const allowed = plan ? plan.routing.allowedScheme : (obl.segment === 'Atacado' ? ['BOLEPIX', 'STR'] : ['PIX', 'STR']);
               if (obl.orders.length >= maxAtt) return;
               const last = obl.orders[obl.orders.length - 1];
               if (last && last.status === 'SETTLEMENT_REQUESTED') last.status = 'PAYMENT_FAILED';

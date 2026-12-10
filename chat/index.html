@@ -67,7 +67,7 @@
     /* =========================================================================
        1. ESTADO COMPARTILHADO COM O HLIQ + HISTÓRICO DO CHAT (LOCALSTORAGE)
        ========================================================================= */
-    const CHAT_THREADS_KEY = 'hliq_ia_chat_threads_v2';
+    const CHAT_THREADS_KEY = 'hliq_ia_chat_threads_v3';
 
     let hliqState = loadHliqState();
     let mobileSidebarOpen = false;
@@ -98,7 +98,21 @@
       if (state.eventBus.length > 40) state.eventBus.length = 40;
     }
 
-    function createSampleThreads() {
+    function createSampleThreads(state) {
+      const s = state || hliqState || createInitialState();
+      const pendingRb = (s.obligations || [])
+        .filter(o => o.readback?.state === 'PENDING')
+        .sort((a, b) => b.amount.value - a.amount.value);
+      const rbTotal = pendingRb.reduce((acc, o) => acc + o.amount.value, 0);
+
+      const res003 = (s.reserveEntries || []).find(r => r.entryId === 'RES-2026-003') || (s.reserveEntries || [])[0];
+      const obl003 = (s.obligations || []).find(o => o.obligationId === 'OBL-01JCVU8K1P44IN11');
+
+      const giroOuts = (s.obligations || [])
+        .filter(o => o.owner.productId === 'CAPITAL-GIRO' && o.direction === 'CASHOUT' && o.status !== 'CANCELLED')
+        .sort((a, b) => b.amount.value - a.amount.value);
+      const giroTotal = giroOuts.reduce((acc, o) => acc + o.amount.value, 0);
+
       return [
         {
           id: 'thr-sample-readback',
@@ -115,17 +129,16 @@
               id: 'm-rb-2',
               role: 'assistant',
               ts: '14:12',
-              text: 'Encontrei 6 obrigações aguardando retorno do produto responsável (Readback pendente), totalizando R$ 7.367.300,00.',
+              text: `Encontrei ${pendingRb.length} obrigações aguardando retorno do produto responsável (Readback pendente), totalizando ${formatBRL(rbTotal)}.`,
               table: {
                 columns: ['Obrigação', 'Produto', 'Tipo', 'Vencimento', 'Valor'],
-                rows: [
-                  ['OBL-01JCVQ2K9M44AT01', 'Capital de Giro', 'Alçada', '14/01/2027', 'R$ 4.850.000,00'],
-                  ['OBL-01JCVX1501CG02', 'Capital de Giro', 'Alçada', '15/01/2027', 'R$ 1.120.000,00'],
-                  ['OBL-01JCVY8L6A01AG23', 'Produtos Agro', 'Alçada', '14/01/2027', 'R$ 1.250.000,00'],
-                  ['OBL-01JCVX9G8C01CS19', 'Consórcio', 'Plano', '14/01/2027', 'R$ 126.000,00'],
-                  ['OBL-01JCVX1501CS03', 'Consignado CLT', 'Plano', '15/01/2027', 'R$ 19.800,00'],
-                  ['OBL-01JCVP8YQ6J83S2F', 'Consignado CLT', 'Plano', '14/01/2027', 'R$ 1.500,00'],
-                ],
+                rows: pendingRb.map(o => [
+                  o.obligationId,
+                  labelProduct(o.owner.productId),
+                  o.readback?.type === 'APPROVAL' ? 'Alçada' : 'Plano',
+                  formatDateBR(o.dueDate),
+                  formatBRL(o.amount.value),
+                ]),
               },
               suggestions: [
                 'Aprovar readback da OBL-01JCVX1501CG02',
@@ -149,7 +162,9 @@
               id: 'm-res-2',
               role: 'assistant',
               ts: '11:45',
-              text: 'Cruzei os sinais da entrada RES-2026-003 (R$ 18.750,00 via TED / STR · CUSTOMER-712) contra as obrigações de Recebimento em aberto no HLIQ. A candidata de maior aderência é OBL-01JCVU8K1P44IN11 (98% de aderência: valor exato, pagador compatível e arranjo elegível no plano PLN-COBRANCA).',
+              text: res003 && obl003
+                ? `Cruzei os sinais da entrada ${res003.entryId} (${formatBRL(res003.amount)} via ${labelScheme(res003.scheme)} · ${res003.originParty}) contra as obrigações de Recebimento em aberto no HLIQ. A candidata de maior aderência é ${obl003.obligationId} (98% de aderência: valor exato, pagador compatível e arranjo elegível no plano ${obl003.planId}).`
+                : 'Cruzei os sinais da Conta Reserva contra as obrigações de Recebimento em aberto no HLIQ.',
               suggestions: [
                 'Identifique as entradas sem vínculo da Conta Reserva',
                 'Resumo financeiro de desembolsos e recebimentos',
@@ -172,14 +187,16 @@
               id: 'm-gr-2',
               role: 'assistant',
               ts: '10:20',
-              text: 'Há 3 desembolsos de Capital de Giro ativos no HLIQ (total de R$ 8.320.000,00): 2 aguardando alçada no Clearing e 1 em execução via TED / STR.',
+              text: `Há ${giroOuts.length} desembolsos de Capital de Giro ativos no HLIQ (total de ${formatBRL(giroTotal)}), distribuídos nos planos PLN-ATACADO-GIRO e PLN-ATACADO-GIRO-BPX.`,
               table: {
                 columns: ['Obrigação', 'Contrato', 'Vencimento', 'Status', 'Valor'],
-                rows: [
-                  ['OBL-01JCVQ2K9M44AT01', 'CIB-GIRO-2026-441', '14/01/2027', 'Aguardando Alçada', 'R$ 4.850.000,00'],
-                  ['OBL-01JCVR9M5Q45ST04', 'CIB-GIRO-2026-445', '14/01/2027', 'Em Execução', 'R$ 2.350.000,00'],
-                  ['OBL-01JCVX1501CG02', 'CIB-GIRO-1501-02', '15/01/2027', 'Aguardando Alçada', 'R$ 1.120.000,00'],
-                ],
+                rows: giroOuts.map(o => [
+                  o.obligationId,
+                  o.references.businessReference,
+                  formatDateBR(o.dueDate),
+                  STATUS_META[o.status]?.label || o.status,
+                  formatBRL(o.amount.value),
+                ]),
               },
               suggestions: [
                 'Consultar plano de Capital de Giro',
@@ -205,7 +222,7 @@
         }
       } catch {}
       return {
-        threads: createSampleThreads(),
+        threads: createSampleThreads(hliqState),
         activeThreadId: null,
       };
     }
@@ -672,22 +689,19 @@
       // --- INTENÇÃO 5: RESUMO FINANCEIRO / PANORAMA DO DIA ---
       if (/\b(resumo|panorama|visao|consolidado|total|status geral|como esta)\b/.test(t) && !productId && !parsedDate && oblIds.length === 0) {
         const obls = state.obligations;
-        const outs = obls.filter(o => o.direction === 'CASHOUT');
-        const ins = obls.filter(o => o.direction === 'CASHIN');
-        const outVol = outs.reduce((a, o) => a + o.amount.value, 0);
-        const inVol = ins.reduce((a, o) => a + o.amount.value, 0);
+        const summary = computeDirectionSummary(obls);
         const pendingRb = obls.filter(o => o.readback?.state === 'PENDING').length;
         const delayed = obls.filter(o => o.delay?.isDelayed).length;
         const cancelled = obls.filter(o => o.status === 'CANCELLED').length;
         const unidRes = state.reserveEntries.filter(r => r.status === 'UNIDENTIFIED').length;
 
         return {
-          text: `Panorama atual do HLIQ (${obls.length} obrigações em ${state.plans.length} planos ativos):`,
+          text: `Panorama atual do HLIQ (${summary.totalAtivasCount} obrigações ativas em ${state.plans.length} planos — ${summary.totalHojeCount} hoje · ${summary.totalAmanhaCount} amanhã):`,
           metrics: [
-            { label: 'Desembolsos', value: formatBRL(outVol), sub: `${outs.length} obrigações · ${outs.filter(o => o.status === 'SETTLED').length} liquidadas` },
-            { label: 'Recebimentos', value: formatBRL(inVol), sub: `${ins.length} obrigações · ${ins.filter(o => o.status === 'SETTLED').length} identificadas` },
+            { label: 'Desembolsos · Liquidado (Hoje)', value: formatBRL(summary.outLiquidado), sub: `Previsto hoje: ${formatBRL(summary.outPrevisto)} (${summary.outAgendadasCount} agend. · ${summary.outLiquidadasCount} liq.) · Amanhã: ${formatBRL(summary.outPrevistoAmanha)}` },
+            { label: 'Recebimentos · Liquidado (Hoje)', value: formatBRL(summary.inLiquidado), sub: `Previsto hoje: ${formatBRL(summary.inPrevisto)} (${summary.inAgendadasCount} agend. · ${summary.inLiquidadasCount} liq.) · Amanhã: ${formatBRL(summary.inPrevistoAmanha)}` },
             { label: 'Readback pendente', value: String(pendingRb), sub: `${delayed} com atraso · ${cancelled} cancelada(s)` },
-            { label: 'Conta Reserva', value: String(unidRes), sub: 'entradas aguardando vínculo' },
+            { label: 'Conta Reserva', value: String(unidRes), sub: 'entradas sem vínculo' },
           ],
           suggestions: [
             'Quais obrigações estão pendentes de readback?',
@@ -833,7 +847,7 @@
                 pushHliqEvent(s, obl, 'OBLIGATION_CONFIRMED', '[HLIQ IA] Readback de plano confirmado via Chat Operacional');
               } else {
                 const plan = s.plans.find(p => p.identification.planId === obl.planId);
-                const scheme = plan ? plan.routing.allowedScheme[0] : 'PIX';
+                const scheme = plan ? plan.routing.allowedScheme[0] : (obl.segment === 'Atacado' ? 'BOLEPIX' : 'PIX');
                 obl.readback = { state: 'NONE', type: null, requestedEvent: null, requestedAt: null, message: 'Alçada aprovada via HLIQ IA.' };
                 obl.phase = 'Settlement';
                 obl.flowStage = 'EXECUCAO_PAYMENTS';

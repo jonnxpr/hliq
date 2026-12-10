@@ -286,59 +286,6 @@
       });
     }
 
-    const HLIQ_TODAY_ISO = '2027-01-14';
-    const HLIQ_TOMORROW_ISO = '2027-01-15';
-
-    function computeDirectionSummary(obls) {
-      const active = (obls || []).filter(o => o.status !== 'CANCELLED');
-      const todayObls = active.filter(o => !o.dueDate || o.dueDate <= HLIQ_TODAY_ISO);
-      const tomorrowObls = active.filter(o => o.dueDate && o.dueDate > HLIQ_TODAY_ISO);
-
-      const cashOutHoje = todayObls.filter(o => o.direction === 'CASHOUT');
-      const cashInHoje = todayObls.filter(o => o.direction === 'CASHIN');
-      const cashOutAmanha = tomorrowObls.filter(o => o.direction === 'CASHOUT');
-      const cashInAmanha = tomorrowObls.filter(o => o.direction === 'CASHIN');
-
-      const outSettled = cashOutHoje.filter(o => o.status === 'SETTLED');
-      const inSettled = cashInHoje.filter(o => o.status === 'SETTLED');
-      const allSettled = active.filter(o => o.status === 'SETTLED');
-
-      const sumVal = (arr) => arr.reduce((a, o) => a + o.amount.value, 0);
-      const outPrevisto = sumVal(cashOutHoje);
-      const outLiquidado = sumVal(outSettled);
-      const outPrevistoAmanha = sumVal(cashOutAmanha);
-      const inPrevisto = sumVal(cashInHoje);
-      const inLiquidado = sumVal(inSettled);
-      const inPrevistoAmanha = sumVal(cashInAmanha);
-
-      return {
-        outPrevisto,
-        outLiquidado,
-        outEmAberto: Math.max(0, outPrevisto - outLiquidado),
-        outAgendadasCount: cashOutHoje.length,
-        outLiquidadasCount: outSettled.length,
-        outEmAbertoCount: cashOutHoje.length - outSettled.length,
-        outPrevistoAmanha,
-        outAmanhaCount: cashOutAmanha.length,
-        inPrevisto,
-        inLiquidado,
-        inEmAberto: Math.max(0, inPrevisto - inLiquidado),
-        inAgendadasCount: cashInHoje.length,
-        inLiquidadasCount: inSettled.length,
-        inEmAbertoCount: cashInHoje.length - inSettled.length,
-        inPrevistoAmanha,
-        inAmanhaCount: cashInAmanha.length,
-        totalAtivasCount: active.length,
-        totalHojeCount: todayObls.length,
-        totalAmanhaCount: tomorrowObls.length,
-        totalOutAtivasCount: cashOutHoje.length + cashOutAmanha.length,
-        totalInAtivasCount: cashInHoje.length + cashInAmanha.length,
-        totalPrevistoGeral: sumVal(active),
-        totalLiquidadoGeral: sumVal(allSettled),
-        totalLiquidadasCount: allSettled.length,
-      };
-    }
-
     function filterPlansByGlobal(plans, state, filteredObls = null) {
       const q = (state.searchQuery || '').trim().toLowerCase();
       const matchedPlanIds = filteredObls ? new Set(filteredObls.map(o => o.planId)) : null;
@@ -1365,8 +1312,9 @@
 
           <!-- Esteira Operacional (4 Fases) -->
           <section class="bg-white rounded-xl border border-borderLight p-5">
-            <div class="mb-4">
+            <div class="flex flex-wrap items-baseline justify-between gap-2 mb-4">
               <h2 class="font-display font-bold text-base text-navy-900">Esteira de Liquidação</h2>
+              <span class="text-[11px] text-slate-500 tabular-nums">${summary.totalAtivasCount} obrigações ativas (${summary.totalHojeCount} hoje · ${summary.totalAmanhaCount} amanhã) · <strong class="text-navy-900">${formatBRL(summary.totalPrevistoGeral)}</strong></span>
             </div>
             <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
               ${phaseStats.map(p => `

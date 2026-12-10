@@ -1790,7 +1790,7 @@
       ];
 
       const sandboxLogs = [
-        { id: 'SBX-LOG-03', time: '14:25:12', productId: 'SOLAR', planId: 'PLN-SOLAR', direction: 'CASHOUT', phase: 'Fails', status: 'RETRYING_FALLBACK', obligationId: 'OBL-01JCVR1X8P12FL03', detail: 'Falha no Pix — fallback automático para TED / STR acionado pelo plano' },
+        { id: 'SBX-LOG-03', time: '14:25:12', productId: 'VEICULOS', planId: 'PLN-VEICULOS', direction: 'CASHOUT', phase: 'Fails', status: 'RETRYING_FALLBACK', obligationId: 'OBL-01JCVR1X8P12FL03', detail: 'Falha no Pix — fallback automático para TED / STR acionado pelo plano PLN-VEICULOS' },
         { id: 'SBX-LOG-02', time: '14:18:04', productId: 'CAPITAL-GIRO', planId: 'PLN-ATACADO-GIRO', direction: 'CASHOUT', phase: 'Clearing', status: 'AWAITING_APPROVAL_READBACK', obligationId: 'OBL-01JCVQ2K9M44AT01', detail: 'Readback de alçada enviado ao produto Capital de Giro' },
         { id: 'SBX-LOG-01', time: '14:10:45', productId: 'VEICULOS', planId: 'PLN-VEICULOS', direction: 'CASHOUT', phase: 'Settlement', status: 'SETTLED', obligationId: 'OBL-01JCVT1P9L66OK07', detail: 'Desembolso validado no plano e liquidado em tempo real via Pix' },
       ];
@@ -1856,7 +1856,60 @@
       return fresh;
     }
 
-    function formatBRL(v) {
+  const HLIQ_TODAY_ISO = '2027-01-14';
+  const HLIQ_TOMORROW_ISO = '2027-01-15';
+
+  function computeDirectionSummary(obls) {
+    const active = (obls || []).filter(o => o.status !== 'CANCELLED');
+    const todayObls = active.filter(o => !o.dueDate || o.dueDate <= HLIQ_TODAY_ISO);
+    const tomorrowObls = active.filter(o => o.dueDate && o.dueDate > HLIQ_TODAY_ISO);
+
+    const cashOutHoje = todayObls.filter(o => o.direction === 'CASHOUT');
+    const cashInHoje = todayObls.filter(o => o.direction === 'CASHIN');
+    const cashOutAmanha = tomorrowObls.filter(o => o.direction === 'CASHOUT');
+    const cashInAmanha = tomorrowObls.filter(o => o.direction === 'CASHIN');
+
+    const outSettled = cashOutHoje.filter(o => o.status === 'SETTLED');
+    const inSettled = cashInHoje.filter(o => o.status === 'SETTLED');
+    const allSettled = active.filter(o => o.status === 'SETTLED');
+
+    const sumVal = (arr) => arr.reduce((a, o) => a + o.amount.value, 0);
+    const outPrevisto = sumVal(cashOutHoje);
+    const outLiquidado = sumVal(outSettled);
+    const outPrevistoAmanha = sumVal(cashOutAmanha);
+    const inPrevisto = sumVal(cashInHoje);
+    const inLiquidado = sumVal(inSettled);
+    const inPrevistoAmanha = sumVal(cashInAmanha);
+
+    return {
+      outPrevisto,
+      outLiquidado,
+      outEmAberto: Math.max(0, outPrevisto - outLiquidado),
+      outAgendadasCount: cashOutHoje.length,
+      outLiquidadasCount: outSettled.length,
+      outEmAbertoCount: cashOutHoje.length - outSettled.length,
+      outPrevistoAmanha,
+      outAmanhaCount: cashOutAmanha.length,
+      inPrevisto,
+      inLiquidado,
+      inEmAberto: Math.max(0, inPrevisto - inLiquidado),
+      inAgendadasCount: cashInHoje.length,
+      inLiquidadasCount: inSettled.length,
+      inEmAbertoCount: cashInHoje.length - inSettled.length,
+      inPrevistoAmanha,
+      inAmanhaCount: cashInAmanha.length,
+      totalAtivasCount: active.length,
+      totalHojeCount: todayObls.length,
+      totalAmanhaCount: tomorrowObls.length,
+      totalOutAtivasCount: cashOutHoje.length + cashOutAmanha.length,
+      totalInAtivasCount: cashInHoje.length + cashInAmanha.length,
+      totalPrevistoGeral: sumVal(active),
+      totalLiquidadoGeral: sumVal(allSettled),
+      totalLiquidadasCount: allSettled.length,
+    };
+  }
+
+  function formatBRL(v) {
       return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(Number(v) || 0);
     }
 
