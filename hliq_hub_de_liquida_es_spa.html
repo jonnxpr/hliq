@@ -2311,21 +2311,25 @@
       document.getElementById('modal-root').innerHTML = '';
     }
 
-    function renderNewPlanSchemeOptions(segment) {
-      const schemes = segment === 'Atacado'
-        ? ['STR', 'BOLEPIX', 'CORE_BANKING']
-        : ['PIX', 'STR', 'CORE_BANKING'];
-      return schemes.map((sc, idx) => `
+    function renderNewPlanSchemeOptions(segment, preservedSet = null) {
+      const schemes = getSchemesForSegment(segment);
+      return schemes.map(sc => {
+        const isChecked = preservedSet ? preservedSet.has(sc) : false;
+        return `
         <label class="flex items-center gap-2 px-3 py-2 rounded-xl border border-borderLight bg-canvas hover:border-royal-500/60 cursor-pointer transition select-none">
-          <input type="checkbox" name="allowedScheme" value="${sc}" ${idx < 2 ? 'checked' : ''} onchange="clearNewPlanSchemeError()" class="rounded border-borderLight text-royal-600 focus:ring-royal-500 cursor-pointer" />
+          <input type="checkbox" name="allowedScheme" value="${sc}" ${isChecked ? 'checked' : ''} onchange="clearNewPlanSchemeError()" class="rounded border-borderLight text-royal-600 focus:ring-royal-500 cursor-pointer" />
           <span class="font-semibold text-navy-900 text-xs">${escapeHtml(labelScheme(sc))}</span>
         </label>
-      `).join('');
+      `;
+      }).join('');
     }
 
     function syncNewPlanSchemesBySegment(segment) {
       const container = document.getElementById('new-plan-schemes');
-      if (container) container.innerHTML = renderNewPlanSchemeOptions(segment);
+      if (container) {
+        const prevChecked = new Set(Array.from(container.querySelectorAll('input[name="allowedScheme"]:checked')).map(el => el.value));
+        container.innerHTML = renderNewPlanSchemeOptions(segment, prevChecked);
+      }
       clearNewPlanSchemeError();
     }
 
