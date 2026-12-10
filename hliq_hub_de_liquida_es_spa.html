@@ -513,6 +513,12 @@
       `;
     }
 
+    function getSchemesForSegment(segment) {
+      if (segment === 'Atacado') return ['BOLEPIX', 'STR', 'CORE_BANKING'];
+      if (segment === 'Varejo') return ['PIX', 'STR', 'CORE_BANKING'];
+      return ['PIX', 'BOLEPIX', 'STR', 'CORE_BANKING'];
+    }
+
     function setGlobalFilter(patch) {
       resetAllPagination();
       store.update(s => {
@@ -520,6 +526,7 @@
         const validOwners = new Set(getUniqueOwners(s, true).map(ow => ow.productId));
         if (s.selectedOwner !== 'ALL' && !validOwners.has(s.selectedOwner)) s.selectedOwner = 'ALL';
         if (s.esteiraOwnerFilter !== 'ALL' && !validOwners.has(s.esteiraOwnerFilter)) s.esteiraOwnerFilter = 'ALL';
+        if (s.esteiraSchemeFilter !== 'ALL' && !getSchemesForSegment(s.segmentFilter).includes(s.esteiraSchemeFilter)) s.esteiraSchemeFilter = 'ALL';
         if (s.dashboardFocusProduct && !validOwners.has(s.dashboardFocusProduct)) s.dashboardFocusProduct = null;
       });
     }
@@ -592,7 +599,7 @@
           } else {
             // APPROVAL -> envia obrigação para liquidação
             const plan = s.plans.find(p => p.identification.planId === obl.planId);
-            const scheme = plan ? plan.routing.allowedScheme[0] : 'PIX';
+            const scheme = plan ? plan.routing.allowedScheme[0] : (obl.segment === 'Atacado' ? 'BOLEPIX' : 'PIX');
             obl.readback = { state: 'NONE', type: null, requestedEvent: null, requestedAt: null, message: 'Alçada aprovada pelo responsável.' };
             obl.phase = 'Settlement';
             obl.flowStage = 'EXECUCAO_PAYMENTS';
@@ -643,7 +650,7 @@
           return;
         }
         const plan = s.plans.find(p => p.identification.planId === obl.planId);
-        const scheme = plan ? plan.routing.allowedScheme[0] : 'PIX';
+        const scheme = plan ? plan.routing.allowedScheme[0] : (obl.segment === 'Atacado' ? 'BOLEPIX' : 'PIX');
         obl.phase = 'Settlement';
         obl.flowStage = 'EXECUCAO_PAYMENTS';
         obl.status = 'SETTLEMENT_REQUESTED';
@@ -1791,7 +1798,7 @@
               <div class="flex items-center gap-1.5 text-xs">
                 <span class="text-slate-500">Arranjo:</span>
                 <select onchange="store.update(s => s.esteiraSchemeFilter = this.value)" class="px-2.5 py-1 rounded-lg border border-borderLight bg-canvas text-xs font-semibold text-navy-900">
-                  ${['ALL', 'PIX', 'STR', 'CORE_BANKING'].map(sc => `<option value="${sc}" ${state.esteiraSchemeFilter === sc ? 'selected' : ''}>${sc === 'ALL' ? 'Todos' : labelScheme(sc)}</option>`).join('')}
+                  ${['ALL', ...getSchemesForSegment(state.segmentFilter)].map(sc => `<option value="${sc}" ${state.esteiraSchemeFilter === sc ? 'selected' : ''}>${sc === 'ALL' ? 'Todos' : labelScheme(sc)}</option>`).join('')}
                 </select>
               </div>
               ${hasLocalFilters ? `
@@ -1965,7 +1972,7 @@
                   <div class="grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-2.5 text-xs">
                     <div>
                       <span class="text-[11px] text-slate-400 block">Fluxos</span>
-                      <div class="flex flex-wrap gap-2 mt-0.5">${p.eligibility.directions.map(renderDirectionBadge).join('')}</div>
+                      <div class="flex flex-wrap gap-2 mt-0.5">${[...(p.eligibility.directions || [])].sort((a, b) => (a === 'CASHIN' ? 0 : 1) - (b === 'CASHIN' ? 0 : 1)).map(renderDirectionBadge).join('')}</div>
                     </div>
                     <div>
                       <span class="text-[11px] text-slate-400 block">Arranjos (prioridade)</span>
@@ -2369,7 +2376,7 @@
             owner: { productId: String(fd.get('productId')).trim().toUpperCase(), operatorId: String(fd.get('operatorId')).trim().toUpperCase() },
           },
           eligibility: { directions: ['CASHIN', 'CASHOUT'], settlementPatterns: ['DIRECT_CASHOUT', 'IDENTIFIED_RECEIPTS'] },
-          routing: { allowedScheme: ['PIX', 'STR', 'CORE_BANKING'] },
+          routing: { allowedScheme: fd.get('segment') === 'Atacado' ? ['STR', 'BOLEPIX', 'CORE_BANKING'] : ['PIX', 'STR', 'CORE_BANKING'] },
           policies: {
             amount: { currencies: ['BRL'] },
             calendar: { calendarId: 'FEBRABAN' },
@@ -2901,7 +2908,7 @@
       const id = 'OBL-' + Math.random().toString(36).slice(2, 14).toUpperCase();
       const ts = nowTimeStr();
       const cutoff = plan ? plan.policies.cutoff.time : '17:00';
-      const allowedSchemes = plan ? plan.routing.allowedScheme : ['PIX', 'STR', 'CORE_BANKING'];
+      const allowedSchemes = plan ? plan.routing.allowedScheme : getSchemesForSegment(profile.segment);
       const prodLabel = labelProduct(profile.productId);
 
       const baseObl = {
@@ -3154,7 +3161,12 @@
       const schemeEl = document.getElementById('sbx-scheme');
       if (planEl) planEl.value = plan.identification.planId;
       if (segEl) segEl.value = plan.segment;
-      if (schemeEl && plan.routing.allowedScheme.length) schemeEl.value = plan.routing.allowedScheme[0];
+      if (schemeEl) {
+        const schemes = getSchemesForSegment(plan.segment);
+        const preferred = plan.routing.allowedScheme[0] || schemes[0];
+        schemeEl.innerHTML = schemes.map(sc => `<option value="${sc}" ${sc === preferred ? 'selected' : ''}>${escapeHtml(labelScheme(sc))}</option>`).join('');
+        schemeEl.value = preferred;
+      }
     }
 
     function applySandboxPreset(preset) {
@@ -3187,7 +3199,7 @@
         planId: presetPlan.identification.planId,
         direction: presetPlan.eligibility.directions.includes('CASHOUT') ? 'CASHOUT' : 'CASHIN',
         settlementPattern: presetPlan.eligibility.settlementPatterns[0] || 'DIRECT_CASHOUT',
-        scheme: presetPlan.routing.allowedScheme[0] || 'PIX',
+        scheme: presetPlan.routing.allowedScheme[0] || (presetPlan.segment === 'Atacado' ? 'BOLEPIX' : 'PIX'),
         amount: 75000.0,
         dueDate: '2027-01-14',
         time: '14:20',
@@ -3262,9 +3274,7 @@
                 <div>
                   <label class="block font-semibold text-navy-900 mb-1">Arranjo *</label>
                   <select id="sbx-scheme" name="scheme" class="w-full bg-canvas border border-borderLight rounded-xl px-3 py-2">
-                    <option value="PIX" ${p.scheme === 'PIX' ? 'selected' : ''}>Pix</option>
-                    <option value="STR" ${p.scheme === 'STR' ? 'selected' : ''}>TED / STR</option>
-                    <option value="CORE_BANKING" ${p.scheme === 'CORE_BANKING' ? 'selected' : ''}>Conta Interna</option>
+                    ${getSchemesForSegment(p.segment).map(sc => `<option value="${sc}" ${p.scheme === sc ? 'selected' : ''}>${escapeHtml(labelScheme(sc))}</option>`).join('')}
                   </select>
                 </div>
               </div>
