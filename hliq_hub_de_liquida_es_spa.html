@@ -606,6 +606,7 @@
         if (s.esteiraOwnerFilter !== 'ALL' && !validOwners.has(s.esteiraOwnerFilter)) s.esteiraOwnerFilter = 'ALL';
         if (s.esteiraSchemeFilter !== 'ALL' && !getSchemesForSegment(s.segmentFilter).includes(s.esteiraSchemeFilter)) s.esteiraSchemeFilter = 'ALL';
         if (s.dashboardFocusProduct && !validOwners.has(s.dashboardFocusProduct)) s.dashboardFocusProduct = null;
+        if (eventosLocalFilter.owner !== 'ALL' && !validOwners.has(eventosLocalFilter.owner)) eventosLocalFilter.owner = 'ALL';
       });
     }
 
@@ -626,7 +627,7 @@
 
     function getRouteFromHash() {
       const raw = (window.location.hash || '').replace(/^#\/?/, '').split('?')[0];
-      const valid = ['dashboard', 'sandbox', 'fluxo', 'esteira', 'planos', 'conciliacao'];
+      const valid = ['dashboard', 'sandbox', 'fluxo', 'esteira', 'planos', 'conciliacao', 'eventos'];
       return valid.includes(raw) ? raw : null;
     }
 
@@ -903,6 +904,7 @@
         { id: 'esteira', label: 'Esteira & Obrigações', badge: delayedCount > 0 ? { text: delayedCount, tone: 'red' } : null },
         { id: 'planos', label: 'Planos de Liquidação', badge: { text: filteredPlans.length, tone: 'slate' } },
         { id: 'conciliacao', label: 'Conciliação & Exceções', badge: unidentifiedCount > 0 ? { text: unidentifiedCount, tone: 'blue' } : null },
+        { id: 'eventos', label: 'Histórico de Eventos', badge: null },
       ];
 
       const app = document.getElementById('app');
@@ -1418,7 +1420,6 @@
       const obls = filterByGlobal(state.obligations, state);
       const segPlans = filterPlansByGlobal(state.plans, state, obls);
       const uniqueProdCount = new Set(segPlans.map(p => p.identification.owner.productId)).size;
-      const filteredEvents = filterEventBusByGlobal(state.eventBus, state, obls);
       const summary = computeDirectionSummary(obls);
       const pendingRb = obls.filter(o => o.readback?.state === 'PENDING');
       const blockedRb = obls.filter(o => o.readback?.state === 'NOT_SETTLED');
@@ -1568,36 +1569,168 @@
               ${renderProductPlanObligationFlow(segPlans, obls, metric, focusProduct)}
             </section>
           </div>
+        </div>
+      `;
+    }
 
-          <!-- Eventos Recentes -->
-          ${(() => {
-            const evPage = paginateList(filteredEvents, 'dashEvents', 5);
-            return `
-              <section class="bg-white rounded-xl border border-borderLight p-5">
-                <div class="flex items-center justify-between mb-3">
-                  <h2 class="font-display font-bold text-base text-navy-900">Eventos Recentes</h2>
-                  <span class="text-xs text-slate-400 tabular-nums">${filteredEvents.length.toLocaleString('pt-BR')} registro(s)</span>
-                </div>
-                <div class="divide-y divide-borderSubtle">
-                  ${evPage.total === 0 ? `<div class="py-8 text-center text-xs text-slate-400">Nenhum evento para os filtros selecionados.</div>` : evPage.items.map(ev => `
-                    <div onclick="openObligationDrawer('${ev.obligationId}')" class="py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-1 sm:gap-3 hover:bg-canvas px-2 rounded-lg transition cursor-pointer">
-                      <div class="flex flex-wrap sm:flex-nowrap items-center gap-2 min-w-0">
-                        <span class="font-mono text-[11px] text-slate-400 tabular-nums shrink-0">${ev.ts}</span>
-                        <span title="${ev.name}" class="text-xs font-semibold text-navy-900 shrink-0">${escapeHtml(labelEvent(ev.name))}</span>
-                        <span class="text-slate-300 hidden sm:inline">·</span>
-                        <span class="text-xs text-slate-600 sm:truncate">${escapeHtml(ev.detail)}</span>
+    /* =========================================================================
+       7B. VIEW — HISTÓRICO DE EVENTOS (BUSCA, FILTROS CLEAN E PAGINAÇÃO)
+       ========================================================================= */
+    const eventosLocalFilter = {
+      query: '',
+      owner: 'ALL',
+      eventName: 'ALL',
+      category: 'ALL',
+    };
+
+    function classifyEventCategory(evName) {
+      if (['OBLIGATION_SETTLED', 'PAYMENT_DELIVERED', 'PAYMENT_RECEIVED', 'PAYMENT_MATCHED', 'APPROVAL_GRANTED'].includes(evName)) return 'SETTLED';
+      if (['APPROVAL_REQUESTED', 'OBLIGATION_CONFIRMATION_REQUESTED', 'SETTLEMENT_SCHEDULED'].includes(evName)) return 'READBACK';
+      if (['PAYMENT_FAILED', 'OBLIGATION_NOT_SETTLED', 'OBLIGATION_CANCELLED', 'RETRY_LIMIT_EXCEEDED', 'OBLIGATION_REJECTED'].includes(evName)) return 'ALERT';
+      return 'FLOW';
+    }
+
+    function getEventDotClass(evName) {
+      const cat = classifyEventCategory(evName);
+      if (cat === 'SETTLED') return 'bg-semGreen-text';
+      if (cat === 'READBACK') return 'bg-semAmber-text';
+      if (cat === 'ALERT') return 'bg-semRed-text';
+      return 'bg-royal-600';
+    }
+
+    function setEventosFilter(patch, refocusSearch = false) {
+      Object.assign(eventosLocalFilter, patch);
+      getPaginationConfig('eventosList', 5).page = 1;
+      renderApp(store.getState());
+      if (refocusSearch) {
+        const input = document.getElementById('eventos-search');
+        if (input) {
+          input.focus();
+          const len = input.value.length;
+          try { input.setSelectionRange(len, len); } catch {}
+        }
+      }
+    }
+
+    function clearEventosFilters() {
+      setEventosFilter({ query: '', owner: 'ALL', eventName: 'ALL', category: 'ALL' });
+    }
+
+    function renderEventosView(state) {
+      const obls = filterByGlobal(state.obligations, state);
+      const oblById = new Map((state.obligations || []).map(o => [o.obligationId, o]));
+      const baseEvents = filterEventBusByGlobal(state.eventBus || [], state, obls);
+      const owners = getUniqueOwners(state, true);
+      const eventTypes = Array.from(new Set(baseEvents.map(ev => ev.name))).sort((a, b) => labelEvent(a).localeCompare(labelEvent(b), 'pt-BR'));
+
+      const q = (eventosLocalFilter.query || '').trim().toLowerCase();
+      const filtered = baseEvents.filter(ev => {
+        if (eventosLocalFilter.owner !== 'ALL' && ev.owner !== eventosLocalFilter.owner) return false;
+        if (eventosLocalFilter.eventName !== 'ALL' && ev.name !== eventosLocalFilter.eventName) return false;
+        if (eventosLocalFilter.category !== 'ALL' && classifyEventCategory(ev.name) !== eventosLocalFilter.category) return false;
+        if (!q) return true;
+        const hay = [
+          ev.id, ev.ts, ev.name, labelEvent(ev.name), ev.obligationId,
+          ev.owner, labelProduct(ev.owner), ev.detail,
+        ].join(' ').toLowerCase();
+        return hay.includes(q);
+      });
+
+      const hasLocalFilters = Boolean(q || eventosLocalFilter.owner !== 'ALL' || eventosLocalFilter.eventName !== 'ALL' || eventosLocalFilter.category !== 'ALL');
+      const evPage = paginateList(filtered, 'eventosList', 5);
+
+      return `
+        <div class="space-y-5">
+          <div class="flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <h1 class="font-display font-bold text-xl sm:text-2xl text-navy-900">Histórico de Eventos</h1>
+              <p class="text-xs text-slate-500 mt-0.5">
+                Linha do tempo de eventos emitidos pelo HLIQ · <span class="tabular-nums">${filtered.length.toLocaleString('pt-BR')}${hasLocalFilters ? ` de ${baseEvents.length.toLocaleString('pt-BR')}` : ''} registro(s)</span>
+              </p>
+            </div>
+            ${hasLocalFilters ? `
+              <button type="button" onclick="clearEventosFilters()" class="px-3 py-1.5 rounded-lg border border-borderLight bg-white hover:bg-canvas text-xs font-semibold text-royal-600 transition cursor-pointer">
+                Limpar filtros
+              </button>
+            ` : ''}
+          </div>
+
+          <!-- Barra de Filtros Clean -->
+          <div class="bg-white rounded-xl border border-borderLight p-3.5 sm:p-4">
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5 text-xs">
+              <div class="sm:col-span-2 lg:col-span-5 relative">
+                <svg class="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35m0 0A7.5 7.5 0 1010.5 18a7.5 7.5 0 006.15-3.35z" />
+                </svg>
+                <input id="eventos-search" type="text" value="${escapeHtml(eventosLocalFilter.query)}"
+                  oninput="setEventosFilter({ query: this.value }, true)"
+                  placeholder="Buscar por obrigação, detalhe, produto ou evento..."
+                  class="w-full pl-8 ${q ? 'pr-7' : 'pr-3'} py-2 rounded-lg border border-borderLight bg-canvas/60 text-xs text-navy-900 placeholder:text-slate-400 focus:outline-none focus:bg-white focus:border-royal-500 transition" />
+                ${q ? `
+                  <button type="button" onclick="setEventosFilter({ query: '' }, true)" aria-label="Limpar busca de eventos" class="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-navy-900 text-xs cursor-pointer">✕</button>
+                ` : ''}
+              </div>
+
+              <div class="lg:col-span-3">
+                <select aria-label="Filtrar por responsável" onchange="setEventosFilter({ owner: this.value })" class="w-full px-3 py-2 rounded-lg border border-borderLight bg-canvas/60 text-xs font-medium text-navy-900 focus:outline-none focus:bg-white focus:border-royal-500 cursor-pointer">
+                  <option value="ALL" ${eventosLocalFilter.owner === 'ALL' ? 'selected' : ''}>Todos os responsáveis</option>
+                  ${owners.map(ow => `<option value="${ow.productId}" ${eventosLocalFilter.owner === ow.productId ? 'selected' : ''}>${escapeHtml(labelProduct(ow.productId))}</option>`).join('')}
+                </select>
+              </div>
+
+              <div class="lg:col-span-2">
+                <select aria-label="Filtrar por tipo de evento" onchange="setEventosFilter({ eventName: this.value })" class="w-full px-3 py-2 rounded-lg border border-borderLight bg-canvas/60 text-xs font-medium text-navy-900 focus:outline-none focus:bg-white focus:border-royal-500 cursor-pointer">
+                  <option value="ALL" ${eventosLocalFilter.eventName === 'ALL' ? 'selected' : ''}>Todos os tipos</option>
+                  ${eventTypes.map(evName => `<option value="${evName}" ${eventosLocalFilter.eventName === evName ? 'selected' : ''}>${escapeHtml(labelEvent(evName))}</option>`).join('')}
+                </select>
+              </div>
+
+              <div class="lg:col-span-2">
+                <select aria-label="Filtrar por categoria" onchange="setEventosFilter({ category: this.value })" class="w-full px-3 py-2 rounded-lg border border-borderLight bg-canvas/60 text-xs font-medium text-navy-900 focus:outline-none focus:bg-white focus:border-royal-500 cursor-pointer">
+                  <option value="ALL" ${eventosLocalFilter.category === 'ALL' ? 'selected' : ''}>Todas categorias</option>
+                  <option value="SETTLED" ${eventosLocalFilter.category === 'SETTLED' ? 'selected' : ''}>Liquidações</option>
+                  <option value="READBACK" ${eventosLocalFilter.category === 'READBACK' ? 'selected' : ''}>Readback / Janela</option>
+                  <option value="ALERT" ${eventosLocalFilter.category === 'ALERT' ? 'selected' : ''}>Falhas e Bloqueios</option>
+                  <option value="FLOW" ${eventosLocalFilter.category === 'FLOW' ? 'selected' : ''}>Envio e Registro</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <!-- Lista de Eventos Paginada -->
+          <section class="bg-white rounded-xl border border-borderLight overflow-hidden">
+            ${evPage.total === 0 ? `
+              <div class="py-12 px-4 text-center space-y-2">
+                <p class="text-sm font-semibold text-navy-900">Nenhum evento encontrado para os filtros aplicados.</p>
+                <p class="text-xs text-slate-400">Ajuste a busca ou limpe os filtros para visualizar todos os eventos.</p>
+              </div>
+            ` : `
+              <div class="divide-y divide-borderSubtle">
+                ${evPage.items.map(ev => {
+                  const linked = oblById.get(ev.obligationId);
+                  return `
+                    <div onclick="openObligationDrawer('${ev.obligationId}')" class="px-4 sm:px-5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-4 hover:bg-canvas/70 transition cursor-pointer">
+                      <div class="flex items-start sm:items-center gap-2.5 min-w-0">
+                        <span class="w-2 h-2 rounded-full ${getEventDotClass(ev.name)} shrink-0 mt-1.5 sm:mt-0"></span>
+                        <span class="font-mono text-[11px] text-slate-400 tabular-nums shrink-0 mt-0.5 sm:mt-0">${ev.ts}</span>
+                        <div class="min-w-0 flex flex-col sm:flex-row sm:items-center gap-0.5 sm:gap-2">
+                          <span title="${ev.name}" class="text-xs font-semibold text-navy-900 shrink-0">${escapeHtml(labelEvent(ev.name))}</span>
+                          <span class="text-slate-300 hidden sm:inline">·</span>
+                          <span class="text-xs text-slate-600 sm:truncate">${escapeHtml(ev.detail)}</span>
+                        </div>
                       </div>
-                      <div class="flex items-center gap-2.5 text-[11px] shrink-0">
+                      <div class="flex flex-wrap items-center gap-2 sm:gap-3 text-[11px] shrink-0 pl-4 sm:pl-0">
+                        ${linked ? renderDirectionBadge(linked.direction) : ''}
                         <span class="text-slate-500 font-medium">${escapeHtml(labelProduct(ev.owner))}</span>
-                        <span class="font-mono text-royal-600">${ev.obligationId}</span>
+                        <span class="font-mono text-royal-600 font-medium">${ev.obligationId}</span>
                       </div>
                     </div>
-                  `).join('')}
-                </div>
-                ${renderPaginationBar(evPage, 'dashEvents', { embedded: true, sizes: [5, 10, 25, 50] })}
-              </section>
-            `;
-          })()}
+                  `;
+                }).join('')}
+              </div>
+              ${renderPaginationBar(evPage, 'eventosList', { sizes: [5, 10, 25, 50, 100] })}
+            `}
+          </section>
         </div>
       `;
     }
@@ -3597,6 +3730,7 @@
         case 'esteira': main.innerHTML = renderEsteiraView(state); break;
         case 'planos': main.innerHTML = renderPlanosView(state); break;
         case 'conciliacao': main.innerHTML = renderConciliacaoView(state); break;
+        case 'eventos': main.innerHTML = renderEventosView(state); break;
         default: main.innerHTML = renderDashboardView(state);
       }
     }
