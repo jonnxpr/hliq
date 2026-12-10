@@ -1,5 +1,5 @@
 /* HLIQ Shared State, Catalog & Seed Data (HLIQ Platform + HLIQ IA) */
-    const STORAGE_KEY = 'hliq_spa_v16_multiplan';
+    const STORAGE_KEY = 'hliq_spa_v17_esteira_dash';
     const HLIQ_SYNC_META_KEY = 'hliq_ia_last_sync';
 
     const EVENT_CATALOG = {
@@ -136,9 +136,6 @@
 
     const COLUMN_DEFS = [
       { id: 'planId', label: 'Plano de Liquidação' },
-      { id: 'owner', label: 'Responsável' },
-      { id: 'direction', label: 'Movimentação' },
-      { id: 'parties', label: 'Pagador → Recebedor' },
       { id: 'references', label: 'Contrato' },
       { id: 'dates', label: 'Vencimento / Corte' },
       { id: 'scheme', label: 'Arranjo / Tentativas' },
@@ -1785,14 +1782,12 @@
         // Esteira & Obrigações
         esteiraViewMode: 'kanban',
         esteiraPreset: 'all',
-        esteiraOwnerFilter: 'ALL',
+        esteiraOwnerFilters: [],
         esteiraSchemeFilter: 'ALL',
-        visibleColumns: ['planId', 'owner', 'direction', 'references', 'dates', 'scheme', 'delay'],
+        visibleColumns: ['planId', 'dates', 'references'],
         showColumnPicker: false,
         // Visão Executiva (Gráficos)
         dashboardChartMetric: 'count',
-        dashboardChartSplit: 'health',
-        dashboardFocusProduct: null,
         // Planos
         selectedPlanJsonId: null,
         // Sandbox
