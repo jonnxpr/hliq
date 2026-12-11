@@ -503,7 +503,7 @@
         const openObls = scopedObls.filter(o => o.status !== 'SETTLED' && o.status !== 'CANCELLED');
         const mentionsPorted = /portad|portabil/i.test(instructionCtx);
         const matched = mentionsPorted
-          ? openObls.filter(o => o.portabilityFlag || /portad/i.test(o.delay?.reason || '') || o.status === 'SCHEDULED_WINDOW')
+          ? openObls.filter(o => o.portabilityFlag || /portad/i.test(o.delay?.reason || ''))
           : openObls;
         return {
           opId,
