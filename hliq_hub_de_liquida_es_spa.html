@@ -121,7 +121,7 @@
   <div id="drawer-root"></div>
   <div id="toast-root" class="fixed bottom-5 right-5 z-[70] flex flex-col gap-2 pointer-events-none"></div>
 
-  <script src="shared/hliq-data.js"></script>
+  <script src="shared/hliq-data.js?v=21"></script>
   <script>
     /* =========================================================================
        3. STORE COM PERSISTÊNCIA & SINCRONIZAÇÃO EM TEMPO REAL (HLIQ + HLIQ IA)
@@ -519,13 +519,28 @@
       return ['PIX', 'BOLEPIX', 'STR', 'CORE_BANKING'];
     }
 
+    function getDefaultEsteiraOwnerForSegment(state) {
+      const owners = getUniqueOwners(state, true);
+      const validIds = new Set(owners.map(ow => ow.productId));
+      if (validIds.has('VEICULOS')) return ['VEICULOS'];
+      if (validIds.has('CAPITAL-GIRO')) return ['CAPITAL-GIRO'];
+      return owners.length ? [owners[0].productId] : [];
+    }
+
     function setGlobalFilter(patch) {
       resetAllPagination();
       store.update(s => {
+        const prevSeg = s.segmentFilter;
+        const hadOwners = Array.isArray(s.esteiraOwnerFilters) && s.esteiraOwnerFilters.length > 0;
         Object.assign(s, patch);
         const validOwners = new Set(getUniqueOwners(s, true).map(ow => ow.productId));
         if (s.selectedOwner !== 'ALL' && !validOwners.has(s.selectedOwner)) s.selectedOwner = 'ALL';
         s.esteiraOwnerFilters = (s.esteiraOwnerFilters || []).filter(id => validOwners.has(id));
+        if (s.segmentFilter !== prevSeg && s.esteiraOwnerFilters.length === 0) {
+          s.esteiraOwnerFilters = getDefaultEsteiraOwnerForSegment(s);
+        } else if (!hadOwners && s.segmentFilter !== prevSeg) {
+          s.esteiraOwnerFilters = getDefaultEsteiraOwnerForSegment(s);
+        }
         if (s.esteiraSchemeFilter !== 'ALL' && !getSchemesForSegment(s.segmentFilter).includes(s.esteiraSchemeFilter)) s.esteiraSchemeFilter = 'ALL';
         if (eventosLocalFilter.owner !== 'ALL' && !validOwners.has(eventosLocalFilter.owner)) eventosLocalFilter.owner = 'ALL';
       });
@@ -578,7 +593,7 @@
       store.update(s => {
         s.activeRoute = route;
         if (route === 'esteira') {
-          s.esteiraOwnerFilters = ['VEICULOS'];
+          s.esteiraOwnerFilters = getDefaultEsteiraOwnerForSegment(s);
           s.esteiraViewMode = 'table';
           s.esteiraPreset = 'all';
           s.esteiraSchemeFilter = 'ALL';
@@ -605,7 +620,12 @@
     window.addEventListener('hashchange', () => {
       const r = getRouteFromHash();
       if (r && r !== store.getState().activeRoute) {
-        store.update(s => { s.activeRoute = r; });
+        store.update(s => {
+          s.activeRoute = r;
+          if (r === 'esteira' && (!Array.isArray(s.esteiraOwnerFilters) || s.esteiraOwnerFilters.length === 0)) {
+            s.esteiraOwnerFilters = getDefaultEsteiraOwnerForSegment(s);
+          }
+        });
       }
     });
 
@@ -3951,8 +3971,18 @@
 
     window.addEventListener('DOMContentLoaded', () => {
       const hashRoute = getRouteFromHash();
-      if (hashRoute) store.update(s => { s.activeRoute = hashRoute; });
-      else window.location.hash = `#/${store.getState().activeRoute || 'dashboard'}`;
+      if (hashRoute) {
+        store.update(s => {
+          s.activeRoute = hashRoute;
+          if (hashRoute === 'esteira') {
+            const validOwners = new Set(getUniqueOwners(s, true).map(ow => ow.productId));
+            const kept = (Array.isArray(s.esteiraOwnerFilters) ? s.esteiraOwnerFilters : []).filter(id => validOwners.has(id));
+            if (kept.length === 0) s.esteiraOwnerFilters = getDefaultEsteiraOwnerForSegment(s);
+          }
+        });
+      } else {
+        window.location.hash = `#/${store.getState().activeRoute || 'dashboard'}`;
+      }
       store.subscribe(renderApp);
       renderApp(store.getState());
     });

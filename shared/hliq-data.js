@@ -1,5 +1,5 @@
 /* HLIQ Shared State, Catalog & Seed Data (HLIQ Platform + HLIQ IA) */
-    const STORAGE_KEY = 'hliq_spa_v20_platform';
+    const STORAGE_KEY = 'hliq_spa_v21_platform';
     const HLIQ_SYNC_META_KEY = 'hliq_ia_last_sync';
 
     const EVENT_CATALOG = {
