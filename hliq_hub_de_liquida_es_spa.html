@@ -1249,7 +1249,7 @@
       `;
     }
 
-    function renderConciliationPieCard({ title, previsto, liquidado, emAberto, previstoAmanha, settledColor, openColor, openTextClass }) {
+    function renderConciliationPieCard({ title, previsto, liquidado, emAberto, previstoAmanha, settledColor, openColor, settledTextClass, openTextClass }) {
       const hasData = previsto > 0;
       const settledRatio = hasData ? Math.max(0, Math.min(1, liquidado / previsto)) : 0;
       const openRatio = hasData ? Math.max(0, 1 - settledRatio) : 0;
@@ -1308,12 +1308,12 @@
                   <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${settledColor}"></span>
                   <span class="truncate">Liquidado</span>
                 </span>
-                <span class="font-display font-bold text-sm text-semGreen-text tabular-nums shrink-0">${formatBRL(liquidado)}</span>
+                <span class="font-display font-bold text-sm ${settledTextClass || 'text-royal-600'} tabular-nums shrink-0">${formatBRL(liquidado)}</span>
               </div>
 
               <div class="flex items-center justify-between gap-2">
                 <span class="inline-flex items-center gap-2 text-slate-600 min-w-0">
-                  <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${openColor}"></span>
+                  <span class="w-2.5 h-2.5 rounded-full shrink-0 ring-1 ring-inset ring-royal-600/20" style="background:${openColor}"></span>
                   <span class="truncate">Em aberto</span>
                 </span>
                 <span class="font-display font-bold text-sm ${openTextClass} tabular-nums shrink-0">${formatBRL(emAberto)}</span>
@@ -1427,9 +1427,10 @@
                 liquidado: summary.outLiquidado,
                 emAberto: summary.outEmAberto,
                 previstoAmanha: summary.outPrevistoAmanha,
-                settledColor: '#1F6E43',
-                openColor: '#D9822B',
-                openTextClass: 'text-semAmber-text',
+                settledColor: '#1F5FA8',
+                openColor: '#C7D9F6',
+                settledTextClass: 'text-royal-600',
+                openTextClass: 'text-slate-600',
               })}
               ${renderConciliationPieCard({
                 title: 'Recebimentos · Previsto vs. Liquidado',
@@ -1437,9 +1438,10 @@
                 liquidado: summary.inLiquidado,
                 emAberto: summary.inEmAberto,
                 previstoAmanha: summary.inPrevistoAmanha,
-                settledColor: '#1F6E43',
-                openColor: '#D9822B',
-                openTextClass: 'text-semAmber-text',
+                settledColor: '#1F5FA8',
+                openColor: '#C7D9F6',
+                settledTextClass: 'text-royal-600',
+                openTextClass: 'text-slate-600',
               })}
             </div>
 
