@@ -840,11 +840,12 @@
     function renderShell(state) {
       const isDashboard = state.activeRoute === 'dashboard';
       const isPlanos = state.activeRoute === 'planos';
-      const hideDirectionFilter = isDashboard || isPlanos;
-      const hideSearchFilter = isDashboard;
+      const isEventos = state.activeRoute === 'eventos';
+      const hideDirectionFilter = isDashboard || isPlanos || isEventos;
+      const hideSearchFilter = isDashboard || isEventos;
       const hasGlobalFilters = (!hideDirectionFilter && state.directionFilter && state.directionFilter !== 'ALL')
         || (!hideSearchFilter && Boolean((state.searchQuery || '').trim()))
-        || (!isDashboard && state.segmentFilter !== 'Todos');
+        || (!hideSearchFilter && state.segmentFilter !== 'Todos');
 
       const navItems = [
         { id: 'dashboard', label: 'Visão Executiva' },
@@ -1541,10 +1542,12 @@
     }
 
     function renderEventosView(state) {
-      const obls = filterByGlobal(state.obligations, state);
+      // Na tela de Histórico de Eventos todos os fluxos são exibidos por padrão (sem filtro de direção nem busca no header)
+      const eventosState = Object.assign({}, state, { directionFilter: 'ALL', searchQuery: '' });
+      const obls = filterByGlobal(state.obligations, eventosState);
       const oblById = new Map((state.obligations || []).map(o => [o.obligationId, o]));
-      const baseEvents = filterEventBusByGlobal(state.eventBus || [], state, obls);
-      const owners = getUniqueOwners(state, true);
+      const baseEvents = filterEventBusByGlobal(state.eventBus || [], eventosState, obls);
+      const owners = getUniqueOwners(eventosState, true);
       const eventTypes = Array.from(new Set(baseEvents.map(ev => ev.name))).sort((a, b) => labelEvent(a).localeCompare(labelEvent(b), 'pt-BR'));
 
       const q = (eventosLocalFilter.query || '').trim().toLowerCase();
