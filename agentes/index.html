@@ -55,7 +55,7 @@
   <div id="modal-root"></div>
   <div id="toast-root" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
 
-  <script src="../shared/hliq-data.js?v=21"></script>
+  <script src="../shared/hliq-data.js?v=22"></script>
   <script>
     /* =========================================================================
        1. CATÁLOGO DE FERRAMENTAS OPCIONAIS DO HLIQ (PERMISSÕES) & TEMPLATES
@@ -389,7 +389,7 @@
     function commitHliq(mutator, syncNote) {
       hliqState = loadHliqState();
       mutator(hliqState);
-      saveHliqState(hliqState, syncNote);
+      saveHliqState(hliqState, syncNote, 'HLIQ Agentes');
       return hliqState;
     }
 
@@ -1830,10 +1830,9 @@
       `;
     }
 
-    window.addEventListener('storage', (e) => {
-      if (e.key === STORAGE_KEY) {
-        hliqState = loadHliqState();
-      }
+    subscribeHliqRealtime((incoming) => {
+      hliqState = incoming;
+      render();
     });
 
     window.addEventListener('DOMContentLoaded', render);

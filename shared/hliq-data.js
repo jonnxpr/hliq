@@ -2279,6 +2279,13 @@
       extraSandbox.forEach(sp => sandboxProfiles.push(sp));
     }
 
+    let _hliqBroadcastChannel = null;
+    try {
+      if (typeof BroadcastChannel !== 'undefined') {
+        _hliqBroadcastChannel = new BroadcastChannel('hliq_realtime_sync_v1');
+      }
+    } catch {}
+
     function loadHliqState() {
       try {
         const saved = localStorage.getItem(STORAGE_KEY);
@@ -2288,22 +2295,62 @@
       }
     }
 
-    function saveHliqState(state, syncNote) {
+    function saveHliqState(state, syncNote, syncSource) {
       try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-        if (syncNote) {
-          localStorage.setItem(HLIQ_SYNC_META_KEY, JSON.stringify({
-            ts: Date.now(),
-            source: 'HLIQ IA',
-            note: syncNote,
-          }));
+        const meta = syncNote ? {
+          ts: Date.now(),
+          source: syncSource || 'HLIQ IA',
+          note: syncNote,
+        } : null;
+        if (meta) {
+          localStorage.setItem(HLIQ_SYNC_META_KEY, JSON.stringify(meta));
+        }
+        if (_hliqBroadcastChannel) {
+          _hliqBroadcastChannel.postMessage({ type: 'HLIQ_STATE_UPDATED', key: STORAGE_KEY, meta });
         }
       } catch {}
     }
 
+    function subscribeHliqRealtime(onUpdate) {
+      let lastMetaTs = 0;
+      let lastRaw = null;
+      try { lastRaw = localStorage.getItem(STORAGE_KEY); } catch {}
+      function emit(meta, force = false) {
+        let curRaw = null;
+        try { curRaw = localStorage.getItem(STORAGE_KEY); } catch {}
+        let validMeta = null;
+        if (meta && meta.note && meta.ts && meta.ts > lastMetaTs) {
+          lastMetaTs = meta.ts;
+          validMeta = meta;
+        }
+        if (!force && curRaw === lastRaw && !validMeta) return;
+        lastRaw = curRaw;
+        onUpdate(loadHliqState(), validMeta);
+      }
+      window.addEventListener('storage', (e) => {
+        if (e.key === STORAGE_KEY && e.newValue) {
+          emit(null, true);
+        } else if (e.key === HLIQ_SYNC_META_KEY && e.newValue) {
+          try { emit(JSON.parse(e.newValue), false); } catch {}
+        }
+      });
+      if (_hliqBroadcastChannel) {
+        _hliqBroadcastChannel.addEventListener('message', (ev) => {
+          if (ev.data && ev.data.type === 'HLIQ_STATE_UPDATED' && ev.data.key === STORAGE_KEY) {
+            emit(ev.data.meta || null, true);
+          }
+        });
+      }
+      window.addEventListener('focus', () => emit(null, false));
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') emit(null, false);
+      });
+    }
+
     function resetHliqState() {
       const fresh = createInitialState();
-      saveHliqState(fresh, 'Cenário inicial restaurado');
+      saveHliqState(fresh, 'Cenário inicial restaurado', 'HLIQ Platform');
       return fresh;
     }
 

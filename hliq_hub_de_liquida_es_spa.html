@@ -121,7 +121,7 @@
   <div id="drawer-root"></div>
   <div id="toast-root" class="fixed bottom-5 right-5 z-[70] flex flex-col gap-2 pointer-events-none"></div>
 
-  <script src="shared/hliq-data.js?v=21"></script>
+  <script src="shared/hliq-data.js?v=22"></script>
   <script>
     /* =========================================================================
        3. STORE COM PERSISTÊNCIA & SINCRONIZAÇÃO EM TEMPO REAL (HLIQ + HLIQ IA)
@@ -129,48 +129,48 @@
     const store = (() => {
       let state = loadHliqState();
       const listeners = new Set();
-      function persist() {
-        saveHliqState(state);
+      function mergeBusinessData(incoming) {
+        if (!incoming) return;
+        state = Object.assign({}, state, {
+          plans: incoming.plans,
+          obligations: incoming.obligations,
+          reserveEntries: incoming.reserveEntries,
+          eventBus: incoming.eventBus,
+          sandboxProfiles: incoming.sandboxProfiles,
+          sandboxLogs: incoming.sandboxLogs,
+        });
       }
-      function notify(shouldPersist = true) {
-        if (shouldPersist) persist();
+      function persist(syncNote = null) {
+        saveHliqState(state, syncNote, 'HLIQ Platform');
+      }
+      function notify(shouldPersist = true, syncNote = null) {
+        if (shouldPersist) persist(syncNote);
         listeners.forEach(fn => fn(state));
       }
-      window.addEventListener('storage', (e) => {
-        if (e.key === STORAGE_KEY && e.newValue) {
-          try {
-            const incoming = Object.assign(createInitialState(), JSON.parse(e.newValue));
-            // Preserva rota e filtros locais da aba atual do HLIQ, atualizando os dados de negócio
-            state = Object.assign({}, state, {
-              plans: incoming.plans,
-              obligations: incoming.obligations,
-              reserveEntries: incoming.reserveEntries,
-              eventBus: incoming.eventBus,
-              sandboxProfiles: incoming.sandboxProfiles,
-              sandboxLogs: incoming.sandboxLogs,
-            });
-            notify(false);
-            if (typeof activeDrawerObligationId !== 'undefined' && activeDrawerObligationId) {
-              refreshDrawerIfOpen(activeDrawerObligationId);
-            }
-          } catch {}
+      subscribeHliqRealtime((incoming, meta) => {
+        mergeBusinessData(incoming);
+        notify(false);
+        if (typeof activeDrawerObligationId !== 'undefined' && activeDrawerObligationId) {
+          refreshDrawerIfOpen(activeDrawerObligationId);
         }
-        if (e.key === HLIQ_SYNC_META_KEY && e.newValue) {
-          try {
-            const meta = JSON.parse(e.newValue);
-            if (meta && meta.note) {
-              showToast(`${meta.source || 'HLIQ IA'}: ${meta.note}`, 'info');
-            }
-          } catch {}
+        if (meta && meta.note) {
+          showToast(`${meta.source || 'HLIQ'}: ${meta.note}`, 'info');
         }
       });
       return {
         getState: () => state,
         subscribe: (fn) => { listeners.add(fn); return () => listeners.delete(fn); },
-        update: (mutator) => { mutator(state); notify(true); },
+        update: (mutator, syncNote = null) => {
+          // Sincroniza dados mais recentes antes de gravar para nunca sobrescrever ações de outras abas
+          mergeBusinessData(loadHliqState());
+          mutator(state);
+          notify(true, syncNote);
+        },
         resetMock: () => {
+          const curRoute = state.activeRoute || 'dashboard';
           state = createInitialState();
-          notify(true);
+          state.activeRoute = curRoute;
+          notify(true, 'Cenário inicial restaurado');
           showToast('Cenário mock restaurado com sucesso.', 'info');
         },
       };
@@ -3990,7 +3990,9 @@
           }
         });
       } else {
-        window.location.hash = `#/${store.getState().activeRoute || 'dashboard'}`;
+        // Sempre abre a Visão Executiva (#/dashboard) ao acessar a raiz https://jonnxpr.github.io/hliq/
+        store.update(s => { s.activeRoute = 'dashboard'; });
+        window.location.hash = '#/dashboard';
       }
       store.subscribe(renderApp);
       renderApp(store.getState());

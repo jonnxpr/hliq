@@ -65,7 +65,7 @@
   <div id="modal-root"></div>
   <div id="toast-root" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
 
-  <script src="../shared/hliq-data.js?v=21"></script>
+  <script src="../shared/hliq-data.js?v=22"></script>
   <script>
     /* =========================================================================
        1. ESTADO COMPARTILHADO EM TEMPO REAL COM O HLIQ PLATFORM
@@ -81,36 +81,40 @@
       };
       const listeners = new Set();
 
+      function mergeBusinessData(incoming) {
+        if (!incoming) return;
+        state = Object.assign({}, state, {
+          plans: incoming.plans,
+          obligations: incoming.obligations,
+          reserveEntries: incoming.reserveEntries,
+          eventBus: incoming.eventBus,
+          sandboxProfiles: incoming.sandboxProfiles,
+          sandboxLogs: incoming.sandboxLogs,
+        });
+      }
+
       function notify(persist = true, syncNote = null) {
         if (persist) {
-          saveHliqState(state, syncNote);
+          saveHliqState(state, syncNote, 'HLIQ Sandbox');
         }
         listeners.forEach(fn => fn(state, localUi));
       }
 
-      window.addEventListener('storage', (e) => {
-        if (e.key === STORAGE_KEY && e.newValue) {
-          try {
-            const incoming = Object.assign(createInitialState(), JSON.parse(e.newValue));
-            state = Object.assign({}, state, {
-              plans: incoming.plans,
-              obligations: incoming.obligations,
-              reserveEntries: incoming.reserveEntries,
-              eventBus: incoming.eventBus,
-              sandboxProfiles: incoming.sandboxProfiles,
-              sandboxLogs: incoming.sandboxLogs,
-            });
-            notify(false);
-            if (activeDrawerObligationId) refreshDrawerIfOpen(activeDrawerObligationId);
-          } catch {}
-        }
+      subscribeHliqRealtime((incoming) => {
+        mergeBusinessData(incoming);
+        notify(false);
+        if (activeDrawerObligationId) refreshDrawerIfOpen(activeDrawerObligationId);
       });
 
       return {
         getState: () => state,
         getUi: () => localUi,
         subscribe: (fn) => { listeners.add(fn); return () => listeners.delete(fn); },
-        updateData: (mutator, syncNote = null) => { mutator(state); notify(true, syncNote); },
+        updateData: (mutator, syncNote = null) => {
+          mergeBusinessData(loadHliqState());
+          mutator(state);
+          notify(true, syncNote);
+        },
         updateUi: (mutator) => { mutator(localUi); notify(false); },
       };
     })();
