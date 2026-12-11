@@ -1314,11 +1314,6 @@
                 </span>
                 <span class="font-display font-bold text-sm ${openTextClass} tabular-nums shrink-0">${formatBRL(emAberto)}</span>
               </div>
-
-              <div class="pt-2 border-t border-borderSubtle flex items-baseline justify-between gap-2 text-[11px]">
-                <span class="text-slate-500">Previsto amanhã</span>
-                <span class="font-semibold text-navy-900 tabular-nums">${formatBRL(previstoAmanha)}</span>
-              </div>
             </div>
           </div>
         </div>
@@ -2122,9 +2117,9 @@
                     const id = p.identification;
                     const pol = p.policies;
                     return `
-                      <tr class="hover:bg-royal-50/40 transition">
+                      <tr onclick="openPlanDrawer('${id.planId}')" class="hover:bg-royal-50/50 transition cursor-pointer group">
                         <td class="py-3.5 px-4">
-                          <div class="font-semibold text-navy-900">${escapeHtml(labelProduct(id.owner.productId))}</div>
+                          <div class="font-semibold text-navy-900 group-hover:text-royal-600 transition">${escapeHtml(labelProduct(id.owner.productId))}</div>
                           <div class="text-[11px] text-slate-400 mt-0.5 flex flex-wrap items-center gap-1.5">
                             <span class="font-mono">${id.planId}</span>
                             <span>·</span>
@@ -2138,7 +2133,10 @@
                           ${p.routing.allowedScheme.map((sc, i) => `<span class="inline-flex items-center gap-1 mr-2 whitespace-nowrap"><span class="text-[10px] text-slate-400 font-semibold">${i + 1}.</span>${escapeHtml(labelScheme(sc))}</span>`).join('')}
                         </td>
                         <td class="py-3.5 px-4 font-semibold text-navy-900 tabular-nums whitespace-nowrap">
-                          ${pol.cutoff.time}
+                          <div class="flex items-center justify-between gap-3">
+                            <span>${pol.cutoff.time}</span>
+                            <span class="text-slate-300 group-hover:text-royal-600 transition">→</span>
+                          </div>
                         </td>
                       </tr>
                     `;
@@ -2146,10 +2144,144 @@
                 </tbody>
               </table>
             </div>
-            ${renderPaginationBar(plPage, 'planos', { embedded: true, sizes: [10, 20, 50] })}
+            ${renderPaginationBar(plPage, 'planos', { sizes: [10, 20, 50] })}
           </div>
           `;
           })()}
+        </div>
+      `;
+    }
+
+    function openPlanDrawer(planId) {
+      const state = store.getState();
+      const p = (state.plans || []).find(pl => pl.identification.planId === planId);
+      if (!p) return;
+      activeDrawerObligationId = null;
+
+      const id = p.identification;
+      const pol = p.policies;
+      const linkedObls = (state.obligations || []).filter(o => o.planId === planId && o.status !== 'CANCELLED');
+      const linkedVol = linkedObls.reduce((acc, o) => acc + o.amount.value, 0);
+      const orderedDirs = [...(p.eligibility.directions || [])].sort((a, b) => (a === 'CASHIN' ? 0 : 1) - (b === 'CASHIN' ? 0 : 1));
+
+      document.getElementById('drawer-root').innerHTML = `
+        <div class="fixed inset-0 z-50 flex justify-end">
+          <div class="fixed inset-0 bg-navy-900/45 backdrop-blur-[1px]" onclick="closeDrawer()"></div>
+          <div class="relative z-10 w-full max-w-xl bg-white h-full overflow-y-auto shadow-2xl animate-slide-right flex flex-col">
+            <!-- Header -->
+            <div class="sticky top-0 z-10 bg-navy-900 text-white px-6 py-4 flex items-start justify-between gap-3">
+              <div>
+                <div class="text-[11px] text-blue-200/80">${escapeHtml(p.segment)} · ${escapeHtml(labelOperator(id.owner.operatorId))}</div>
+                <h2 class="font-display font-bold text-lg mt-0.5 leading-snug">${escapeHtml(labelProduct(id.owner.productId))}</h2>
+                <div class="mt-1.5 flex flex-wrap items-center gap-2 text-xs">
+                  <span class="font-mono text-blue-100">${id.planId}</span>
+                  <span class="text-blue-200/60">·</span>
+                  <span class="px-2 py-0.5 rounded-md bg-white/10 text-blue-50 text-[11px] font-semibold">v${id.version} · ${labelPlanStatus(p.status)}</span>
+                </div>
+              </div>
+              <button onclick="closeDrawer()" aria-label="Fechar detalhe do plano" class="text-blue-200 hover:text-white text-lg font-bold px-2 cursor-pointer">✕</button>
+            </div>
+
+            <!-- Conteúdo -->
+            <div class="p-6 space-y-5 flex-1 text-xs">
+              <!-- Identificação e Elegibilidade -->
+              <div class="rounded-xl border border-borderLight bg-canvas/50 p-4 space-y-3">
+                <div class="font-display font-bold text-sm text-navy-900">Identificação e Elegibilidade</div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <span class="text-slate-400 block text-[11px]">Produto Responsável</span>
+                    <strong class="text-navy-900">${escapeHtml(labelProduct(id.owner.productId))}</strong>
+                  </div>
+                  <div>
+                    <span class="text-slate-400 block text-[11px]">Operador</span>
+                    <strong class="text-navy-900">${escapeHtml(labelOperator(id.owner.operatorId))}</strong>
+                  </div>
+                  <div>
+                    <span class="text-slate-400 block text-[11px]">Vigência</span>
+                    <strong class="text-navy-900 tabular-nums">Desde ${formatDateBR(id.effectivePeriod.from)}</strong>
+                  </div>
+                  <div>
+                    <span class="text-slate-400 block text-[11px]">Moedas</span>
+                    <strong class="text-navy-900">${(pol.amount?.currencies || ['BRL']).join(', ')}</strong>
+                  </div>
+                  <div class="sm:col-span-2">
+                    <span class="text-slate-400 block text-[11px] mb-1">Fluxos Habilitados</span>
+                    <div class="flex flex-wrap gap-3">${orderedDirs.map(renderDirectionBadge).join('')}</div>
+                  </div>
+                  <div class="sm:col-span-2">
+                    <span class="text-slate-400 block text-[11px] mb-1">Padrões de Liquidação</span>
+                    <div class="flex flex-wrap gap-1.5">
+                      ${(p.eligibility.settlementPatterns || []).map(pt => `<span class="px-2 py-0.5 rounded-md bg-white border border-borderLight text-[11px] font-medium text-navy-900">${escapeHtml(labelPattern(pt))}</span>`).join('')}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Roteamento e Arranjos -->
+              <div class="rounded-xl border border-borderLight bg-white p-4 space-y-3">
+                <div class="font-display font-bold text-sm text-navy-900">Arranjos Permitidos (Prioridade)</div>
+                <div class="flex flex-wrap items-center gap-2">
+                  ${p.routing.allowedScheme.map((sc, idx) => `
+                    <span class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-royal-50 border border-royal-600/20 text-xs font-semibold text-navy-900">
+                      <span class="w-4 h-4 rounded-full bg-royal-600 text-white text-[10px] inline-flex items-center justify-center font-bold">${idx + 1}</span>
+                      <span>${escapeHtml(labelScheme(sc))}</span>
+                    </span>
+                    ${idx < p.routing.allowedScheme.length - 1 ? '<span class="text-slate-300 font-semibold">→</span>' : ''}
+                  `).join('')}
+                </div>
+              </div>
+
+              <!-- Limites, Horários e Políticas -->
+              <div class="rounded-xl border border-borderLight bg-canvas/50 p-4 space-y-3">
+                <div class="font-display font-bold text-sm text-navy-900">Limites, Janelas e Políticas</div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <span class="text-slate-400 block text-[11px]">Limite Diário</span>
+                    <strong class="font-display text-sm text-navy-900 tabular-nums">${formatBRL(pol.limits.dailyAmount)}</strong>
+                  </div>
+                  <div>
+                    <span class="text-slate-400 block text-[11px]">Valor Mínimo</span>
+                    <strong class="text-navy-900 tabular-nums">${formatBRL(pol.limits.min)}</strong>
+                  </div>
+                  <div>
+                    <span class="text-slate-400 block text-[11px]">Horário de Corte</span>
+                    <strong class="text-navy-900 tabular-nums">${pol.cutoff.time} (${pol.cutoff.timezone || 'America/Sao_Paulo'})</strong>
+                  </div>
+                  <div>
+                    <span class="text-slate-400 block text-[11px]">Horário Comercial</span>
+                    <strong class="text-navy-900 tabular-nums">${pol.businessHours.from} – ${pol.businessHours.to}</strong>
+                  </div>
+                  <div>
+                    <span class="text-slate-400 block text-[11px]">Calendário</span>
+                    <strong class="text-navy-900">${escapeHtml(pol.calendar?.calendarId || 'FEBRABAN')}</strong>
+                  </div>
+                  <div>
+                    <span class="text-slate-400 block text-[11px]">Retenção Máxima</span>
+                    <strong class="text-navy-900">${escapeHtml(labelDuration(pol.obligationRetention?.max || 'P180D'))}</strong>
+                  </div>
+                  <div class="sm:col-span-2">
+                    <span class="text-slate-400 block text-[11px]">Retentativas e Fallback</span>
+                    <strong class="text-navy-900">${pol.retry.maximumAttempts}x (intervalo ${labelDuration(pol.retry.interval)}) · ${pol.retry.fallback.map(labelFallback).join(' → ')}</strong>
+                  </div>
+                  <div class="sm:col-span-2">
+                    <span class="text-slate-400 block text-[11px]">Eventos de Readback</span>
+                    <strong class="text-navy-900">${pol.readback.events.map(labelReadback).join(' · ')}</strong>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Resumo operacional do plano -->
+              <div class="rounded-xl border border-borderLight bg-white p-4 flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <span class="text-[11px] text-slate-400 block">Obrigações ativas vinculadas</span>
+                  <div class="font-display font-bold text-sm text-navy-900 tabular-nums mt-0.5">${linkedObls.length.toLocaleString('pt-BR')} obrigação(ões) · ${formatBRL(linkedVol)}</div>
+                </div>
+                <button onclick="closeDrawer(); store.update(s => { s.activeRoute='esteira'; s.esteiraViewMode='table'; s.esteiraOwnerFilters=['${id.owner.productId}']; s.esteiraPreset='all'; s.esteiraSchemeFilter='ALL'; }); window.location.hash='#/esteira';" class="px-3.5 py-2 rounded-lg bg-royal-600 hover:bg-royal-500 text-white text-xs font-semibold transition cursor-pointer">
+                  Ver obrigações na Esteira →
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
       `;
     }
@@ -2344,7 +2476,6 @@
         <div class="space-y-6">
           <div>
             <h1 class="font-display font-bold text-xl sm:text-2xl text-navy-900">Conciliação e Readback</h1>
-            <p class="text-xs text-slate-500 mt-0.5">Previsto vs. liquidado por data, aprovações de readback e recebimentos sem identificação direta.</p>
           </div>
 
           <!-- Gráfico de Barras Horizontais (Eixo X = R$, Eixo Y = Datas) -->
