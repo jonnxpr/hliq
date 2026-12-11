@@ -1,5 +1,5 @@
 /* HLIQ Shared State, Catalog & Seed Data (HLIQ Platform + HLIQ IA) */
-    const STORAGE_KEY = 'hliq_spa_v19_bilhoes';
+    const STORAGE_KEY = 'hliq_spa_v20_platform';
     const HLIQ_SYNC_META_KEY = 'hliq_ia_last_sync';
 
     const EVENT_CATALOG = {
@@ -1807,12 +1807,12 @@
         selectedOwner: 'ALL',
         selectedFlowStage: 'READBACK_PLANO',
         readbackFilter: 'ALL',
-        // Esteira & Obrigações
-        esteiraViewMode: 'kanban',
+        // Esteira de Liquidação
+        esteiraViewMode: 'table',
         esteiraPreset: 'all',
-        esteiraOwnerFilters: [],
+        esteiraOwnerFilters: ['VEICULOS'],
         esteiraSchemeFilter: 'ALL',
-        visibleColumns: ['planId', 'dates', 'references'],
+        visibleColumns: ['planId', 'references', 'scheme'],
         showColumnPicker: false,
         // Visão Executiva (Gráficos)
         dashboardChartMetric: 'count',

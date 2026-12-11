@@ -548,7 +548,8 @@
 
     function getRouteFromHash() {
       const raw = (window.location.hash || '').replace(/^#\/?/, '').split('?')[0];
-      const valid = ['dashboard', 'sandbox', 'fluxo', 'esteira', 'planos', 'conciliacao', 'eventos'];
+      if (raw === 'fluxo') return 'conciliacao';
+      const valid = ['dashboard', 'sandbox', 'esteira', 'planos', 'conciliacao', 'eventos'];
       return valid.includes(raw) ? raw : null;
     }
 
@@ -566,6 +567,10 @@
     }
 
     function navigate(route) {
+      if (route === 'fluxo') route = 'conciliacao';
+      if (route !== 'sandbox' && typeof stopContinuousSandboxDispatch === 'function') {
+        stopContinuousSandboxDispatch(true);
+      }
       mobileMenuOpen = false;
       showEsteiraOwnerPicker = false;
       esteiraOwnerSearch = '';
@@ -573,7 +578,8 @@
       store.update(s => {
         s.activeRoute = route;
         if (route === 'esteira') {
-          s.esteiraOwnerFilters = [];
+          s.esteiraOwnerFilters = ['VEICULOS'];
+          s.esteiraViewMode = 'table';
           s.esteiraPreset = 'all';
           s.esteiraSchemeFilter = 'ALL';
         }
@@ -833,26 +839,19 @@
        ========================================================================= */
     function renderShell(state) {
       const isDashboard = state.activeRoute === 'dashboard';
-      const shellFilterState = isDashboard ? Object.assign({}, state, { directionFilter: 'ALL', searchQuery: '' }) : state;
-      const filteredObls = filterByGlobal(state.obligations, shellFilterState);
-      const filteredPlans = filterPlansByGlobal(state.plans, shellFilterState, filteredObls);
-      const filteredReserve = filterReserveByGlobal(state.reserveEntries, shellFilterState);
-      const pendingReadbacks = filteredObls.filter(o => o.readback && o.readback.state === 'PENDING').length;
-      const delayedCount = filteredObls.filter(o => o.delay && o.delay.isDelayed).length;
-      const unidentifiedCount = filteredReserve.filter(r => r.status === 'UNIDENTIFIED').length;
-      const hasGlobalFilters = !isDashboard && (state.segmentFilter !== 'Todos' || (state.directionFilter && state.directionFilter !== 'ALL') || Boolean((state.searchQuery || '').trim()));
-
-      const filteredSandbox = filterSandboxProfiles(state.sandboxProfiles || [], state);
-      const sandboxProductCount = new Set(filteredSandbox.map(p => p.productId)).size;
+      const isPlanos = state.activeRoute === 'planos';
+      const hideDirectionFilter = isDashboard || isPlanos;
+      const hideSearchFilter = isDashboard;
+      const hasGlobalFilters = (!hideDirectionFilter && state.directionFilter && state.directionFilter !== 'ALL')
+        || (!hideSearchFilter && Boolean((state.searchQuery || '').trim()))
+        || (!isDashboard && state.segmentFilter !== 'Todos');
 
       const navItems = [
-        { id: 'dashboard', label: 'Visão Executiva', badge: null },
-        { id: 'sandbox', label: 'Sandbox de Liquidação', badge: null },
-        { id: 'fluxo', label: 'Fluxo & Readback', badge: pendingReadbacks > 0 ? { text: pendingReadbacks, tone: 'amber' } : null },
-        { id: 'esteira', label: 'Esteira & Obrigações', badge: delayedCount > 0 ? { text: delayedCount, tone: 'red' } : null },
-        { id: 'planos', label: 'Planos de Liquidação', badge: { text: filteredPlans.length, tone: 'slate' } },
-        { id: 'conciliacao', label: 'Conciliação & Exceções', badge: unidentifiedCount > 0 ? { text: unidentifiedCount, tone: 'blue' } : null },
-        { id: 'eventos', label: 'Histórico de Eventos', badge: null },
+        { id: 'dashboard', label: 'Visão Executiva' },
+        { id: 'esteira', label: 'Esteira de Liquidação' },
+        { id: 'conciliacao', label: 'Conciliação e Readback' },
+        { id: 'planos', label: 'Planos de Liquidação' },
+        { id: 'eventos', label: 'Histórico de Eventos' },
       ];
 
       const app = document.getElementById('app');
@@ -883,15 +882,9 @@
             <nav class="p-3 space-y-1">
               ${navItems.map(item => {
                 const active = state.activeRoute === item.id;
-                const badgeCls = item.badge
-                  ? (item.badge.tone === 'amber' ? 'bg-semAmber-text/90 text-white' :
-                     item.badge.tone === 'red' ? 'bg-semRed-text/90 text-white' :
-                     item.badge.tone === 'blue' ? 'bg-royal-500/90 text-white' : 'bg-white/10 text-blue-100/80')
-                  : '';
                 return `
                   <button onclick="navigate('${item.id}')" class="w-full text-left px-3 py-2.5 rounded-lg transition flex items-center justify-between gap-2 cursor-pointer ${active ? 'bg-royal-600 text-white' : 'text-blue-100/80 hover:bg-white/10 hover:text-white'}">
                     <span class="text-[13px] font-medium truncate">${item.label}</span>
-                    ${item.badge ? `<span class="shrink-0 min-w-[20px] text-center px-1.5 py-0.5 rounded text-[10px] font-semibold tabular-nums ${badgeCls}">${item.badge.text}</span>` : ''}
                   </button>
                 `;
               }).join('')}
@@ -926,10 +919,9 @@
                   </div>
                 </div>
               </div>
-              ${pendingReadbacks > 0 ? `<button onclick="navigate('fluxo')" class="px-2.5 py-1 rounded-full bg-semAmber-bg text-semAmber-text text-[10px] font-bold shrink-0 cursor-pointer">${pendingReadbacks} Readback</button>` : ''}
             </div>
 
-            <!-- Filtros + Busca (na Visão Executiva exibe apenas o filtro de segmento Todos / Atacado / Varejo) -->
+            <!-- Filtros + Busca -->
             <div class="flex flex-wrap items-center gap-2.5 sm:gap-3 w-full">
               <!-- Segment filter -->
               <div class="inline-flex rounded-xl bg-canvas p-1 border border-borderLight shrink-0">
@@ -938,7 +930,7 @@
                 `).join('')}
               </div>
 
-              ${!isDashboard ? `
+              ${!hideDirectionFilter ? `
                 <!-- Direction filter: Desembolsos vs Recebimentos -->
                 <div class="inline-flex rounded-xl bg-canvas p-1 border border-borderLight shrink-0 max-w-full overflow-x-auto">
                   ${[
@@ -955,7 +947,9 @@
                     return `<button onclick="setGlobalFilter({ directionFilter: '${dir.id}' })" class="px-2.5 sm:px-3.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap ${active ? activeCls : 'text-slate-600 hover:text-navy-900'}"><span class="hidden sm:inline">${dir.label}</span><span class="sm:hidden">${dir.short}</span></button>`;
                   }).join('')}
                 </div>
+              ` : ''}
 
+              ${!hideSearchFilter ? `
                 <!-- Search -->
                 <div class="relative w-full sm:flex-1 sm:min-w-[200px] sm:max-w-md">
                   <input
@@ -1131,8 +1125,7 @@
         <div class="bg-white rounded-xl border border-borderLight p-5 space-y-4">
           <div class="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h3 class="font-display font-bold text-sm sm:text-base text-navy-900">Agenda de Liquidações Futuras (D+1 a D+365)</h3>
-              <p class="text-[11px] text-slate-500 mt-0.5">Valores monetários previstos de desembolso e recebimento por horizonte de vencimento</p>
+              <h3 class="font-display font-bold text-sm sm:text-base text-navy-900">Agenda de Liquidações Futuras</h3>
             </div>
             <div class="flex flex-wrap items-center gap-4 text-[11px] text-slate-600 font-medium">
               <span class="inline-flex items-center gap-1.5">
@@ -1398,7 +1391,7 @@
                 </div>
               </div>
 
-              <div onclick="store.update(s => { s.activeRoute='fluxo'; s.selectedOwner='ALL'; s.readbackFilter='PENDING'; }); window.location.hash='#/fluxo';" class="bg-white rounded-xl border border-borderLight p-4 hover:border-semAmber-text/50 transition cursor-pointer flex flex-col justify-between">
+              <div onclick="navigate('conciliacao')" class="bg-white rounded-xl border border-borderLight p-4 hover:border-semAmber-text/50 transition cursor-pointer flex flex-col justify-between">
                 <div>
                   <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Readback Pendente</div>
                   <div class="font-display font-bold text-2xl text-semAmber-text tabular-nums mt-1.5">${pendingRb.length}</div>
@@ -1465,7 +1458,7 @@
               </div>
               <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
                 ${phaseStats.map(p => `
-                  <div onclick="store.update(s => { s.activeRoute='esteira'; s.esteiraPreset='all'; s.esteiraOwnerFilters=[]; s.esteiraSchemeFilter='ALL'; }); window.location.hash='#/esteira';" class="rounded-xl border border-borderLight bg-canvas/60 hover:bg-royal-50/50 hover:border-royal-600/35 p-4 transition cursor-pointer">
+                  <div onclick="navigate('esteira')" class="rounded-xl border border-borderLight bg-canvas/60 hover:bg-royal-50/50 hover:border-royal-600/35 p-4 transition cursor-pointer">
                     <div class="flex items-center justify-between gap-2">
                       <span class="font-display font-bold text-sm text-navy-900">${p.label}</span>
                       <span class="text-xs font-bold text-navy-900 tabular-nums">${p.count}</span>
@@ -1672,228 +1665,7 @@
     }
 
     /* =========================================================================
-       8. VIEW 2 — FLUXO POR ETAPA & READBACK (ANTIGO SANDBOX DE CANAIS)
-       ========================================================================= */
-    function renderFluxoView(state) {
-      const owners = getUniqueOwners(state, true);
-      const validOwnerIds = new Set(owners.map(ow => ow.productId));
-      const activeOwner = state.selectedOwner !== 'ALL' && validOwnerIds.has(state.selectedOwner) ? state.selectedOwner : 'ALL';
-      const baseObls = filterByGlobal(state.obligations, state);
-      const ownerObls = activeOwner === 'ALL'
-        ? baseObls
-        : baseObls.filter(o => o.owner.productId === activeOwner);
-
-      const stageObls = ownerObls.filter(o => o.flowStage === state.selectedFlowStage);
-      const activeStageObj = FLOW_STAGES.find(st => st.id === state.selectedFlowStage) || FLOW_STAGES[0];
-
-      const readbackOblsAll = ownerObls.filter(o => o.readback && o.readback.state !== 'NONE');
-      const readbackObls = state.readbackFilter === 'ALL'
-        ? readbackOblsAll
-        : readbackOblsAll.filter(o => o.readback.state === state.readbackFilter);
-
-      const pendingCount = readbackOblsAll.filter(o => o.readback.state === 'PENDING').length;
-      const notSettledCount = readbackOblsAll.filter(o => o.readback.state === 'NOT_SETTLED').length;
-
-      return `
-        <div class="space-y-5">
-          <!-- Header -->
-          <div class="flex flex-wrap items-end justify-between gap-4">
-            <div>
-              <h1 class="font-display font-bold text-xl sm:text-2xl text-navy-900">Fluxo & Readback</h1>
-              <p class="text-xs text-slate-500 mt-0.5">Acompanhamento por etapa da esteira e retornos de readback.</p>
-            </div>
-            <div class="flex items-center gap-2 w-full sm:w-auto">
-              <select onchange="store.update(s => s.selectedOwner = this.value)" class="w-full sm:w-auto max-w-full px-3 py-2 rounded-lg border border-borderLight bg-white text-xs font-semibold text-navy-900 focus:outline-none focus:border-royal-600 cursor-pointer">
-                <option value="ALL" ${activeOwner === 'ALL' ? 'selected' : ''}>Todos os responsáveis (${owners.length})</option>
-                ${owners.map(ow => `
-                  <option value="${ow.productId}" ${activeOwner === ow.productId ? 'selected' : ''}>
-                    ${labelProduct(ow.productId)} (${ow.segment})
-                  </option>
-                `).join('')}
-              </select>
-            </div>
-          </div>
-
-          <!-- Fluxo Horizontal por Etapas -->
-          <section class="bg-white rounded-xl border border-borderLight p-4">
-            <div class="flex items-center justify-between mb-3">
-              <span class="text-xs font-semibold text-slate-500">Etapas da Esteira</span>
-              <span class="text-xs text-slate-400">${ownerObls.length} obrigação(ões)</span>
-            </div>
-            <div class="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-7 gap-2">
-              ${FLOW_STAGES.map(st => {
-                const list = ownerObls.filter(o => o.flowStage === st.id);
-                const selected = state.selectedFlowStage === st.id;
-                const hasPending = list.some(o => o.readback?.state === 'PENDING');
-                const hasBlocked = list.some(o => o.readback?.state === 'NOT_SETTLED');
-                const hasDelay = list.some(o => o.delay?.isDelayed);
-                const alertText = hasBlocked ? 'Bloqueada' : hasPending ? 'Aguardando' : hasDelay ? 'Atraso' : '';
-                const alertCls = hasBlocked ? 'text-semRed-text' : 'text-semAmber-text';
-                return `
-                  <button onclick="store.update(s => s.selectedFlowStage = '${st.id}')" class="text-left p-3 rounded-lg border transition cursor-pointer flex flex-col justify-between min-h-[86px] ${selected ? 'bg-navy-900 text-white border-navy-900' : 'bg-canvas/50 hover:bg-royal-50/50 border-borderLight text-navy-900'}">
-                    <div>
-                      <div class="flex items-center justify-between gap-1">
-                        <span class="text-[10px] font-semibold uppercase tracking-wider ${selected ? 'text-blue-200/80' : 'text-slate-400'}">${st.phase}</span>
-                        <span class="text-xs font-bold tabular-nums ${selected ? 'text-white' : 'text-navy-900'}">${list.length}</span>
-                      </div>
-                      <div class="font-display font-semibold text-xs mt-1 leading-snug">${st.label}</div>
-                    </div>
-                    ${alertText ? `<div class="mt-2 text-[10px] font-semibold ${selected ? 'text-amber-300' : alertCls}">${alertText}</div>` : ''}
-                  </button>
-                `;
-              }).join('')}
-            </div>
-          </section>
-
-          <!-- Grid: Esquerda = Etapa Selecionada | Direita = Readback -->
-          <div class="grid grid-cols-1 xl:grid-cols-12 gap-5">
-            <section class="xl:col-span-7 bg-white rounded-xl border border-borderLight p-5 space-y-4">
-              <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-borderSubtle">
-                <div>
-                  <div class="flex items-baseline gap-2">
-                    <h2 class="font-display font-bold text-base text-navy-900">${activeStageObj.label}</h2>
-                    <span class="text-[11px] font-medium text-slate-400">${activeStageObj.phase}</span>
-                  </div>
-                  <p class="text-xs text-slate-500 mt-0.5">${activeStageObj.desc}</p>
-                </div>
-                <span class="text-xs font-semibold text-slate-500">${stageObls.length} obrigação(ões)</span>
-              </div>
-
-              ${(() => {
-                const stPage = paginateList(stageObls, 'fluxoStage', 5);
-                if (stPage.total === 0) {
-                  return `<div class="py-10 text-center text-xs text-slate-400">Nenhuma obrigação nesta etapa.</div>`;
-                }
-                return `
-                <div class="divide-y divide-borderSubtle">
-                  ${stPage.items.map(o => `
-                    <div class="py-3.5 first:pt-0 last:pb-0 space-y-2">
-                      <div class="flex flex-wrap items-start justify-between gap-2">
-                        <div class="min-w-0">
-                          <div class="flex flex-wrap items-baseline gap-2">
-                            <span class="font-semibold text-sm text-navy-900">${escapeHtml(labelProduct(o.owner.productId))}</span>
-                            <button onclick="openObligationDrawer('${o.obligationId}')" class="font-mono text-xs text-royal-600 hover:underline cursor-pointer">${o.obligationId}</button>
-                          </div>
-                          <div class="flex flex-wrap items-center gap-2 mt-1 text-xs text-slate-500">
-                            ${renderDirectionBadge(o.direction)}
-                            <span class="text-slate-300">·</span>
-                            <span class="font-mono text-[11px]">${o.planId}</span>
-                            <span class="text-slate-300">·</span>
-                            <span class="font-mono text-[11px]">${o.references.businessReference}</span>
-                          </div>
-                        </div>
-                        <div class="text-right shrink-0">
-                          <div class="font-display font-bold text-sm text-navy-900 tabular-nums">${formatBRL(o.amount.value)}</div>
-                          <div class="mt-1">${renderStatusBadge(o.status)}</div>
-                        </div>
-                      </div>
-
-                      ${o.delay?.isDelayed ? `
-                        <div class="text-xs ${o.delay.severity === 'danger' ? 'text-semRed-text' : 'text-semAmber-text'} flex items-center justify-between gap-2">
-                          <span>${escapeHtml(o.delay.reason)}</span>
-                          <span class="font-mono font-semibold shrink-0">+${o.delay.minutesLate}m</span>
-                        </div>
-                      ` : ''}
-
-                      <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
-                        <span class="text-[11px] text-slate-400">Venc. <span class="font-mono">${formatDateBR(o.dueDate)}</span> · Corte <span class="font-mono">${o.expireAt.slice(11, 16)}</span></span>
-                        <div class="flex items-center gap-2">
-                          ${o.flowStage === 'JANELA_AGENDAMENTO' ? `
-                            <button onclick="dispatchOrderFromWindow('${o.obligationId}')" class="px-2.5 py-1 rounded-lg bg-royal-600 hover:bg-royal-500 text-white text-[11px] font-semibold cursor-pointer">Disparar Liquidação</button>
-                          ` : ''}
-                          ${(o.flowStage === 'EXECUCAO_PAYMENTS' || o.flowStage === 'FAILOVER_RETRY') && o.status !== 'SETTLED' ? `
-                            <button onclick="confirmSettlement('${o.obligationId}')" class="px-2.5 py-1 rounded-lg bg-semGreen-text hover:opacity-90 text-white text-[11px] font-semibold cursor-pointer">Confirmar</button>
-                            <button onclick="simulateSchemeFailure('${o.obligationId}')" class="px-2.5 py-1 rounded-lg border border-semRed-text/30 text-semRed-text hover:bg-semRed-bg text-[11px] font-semibold cursor-pointer">Simular Falha</button>
-                          ` : ''}
-                          <button onclick="openObligationDrawer('${o.obligationId}')" class="px-2.5 py-1 rounded-lg border border-borderLight bg-white hover:bg-canvas text-[11px] font-semibold text-navy-900 cursor-pointer">Detalhar</button>
-                        </div>
-                      </div>
-                    </div>
-                  `).join('')}
-                </div>
-                ${renderPaginationBar(stPage, 'fluxoStage', { embedded: true, sizes: [5, 10, 25] })}
-                `;
-              })()}
-            </section>
-
-            <!-- Painel de Readback -->
-            <section class="xl:col-span-5 bg-white rounded-xl border border-borderLight p-5 space-y-4">
-              <div class="pb-3 border-b border-borderSubtle space-y-3">
-                <div class="flex items-center justify-between gap-2">
-                  <h2 class="font-display font-bold text-base text-navy-900">Readback</h2>
-                  <span class="text-xs text-slate-500">${pendingCount} pendente(s) · ${notSettledCount} bloqueada(s)</span>
-                </div>
-                <div class="flex items-center gap-1.5">
-                  ${[
-                    { id: 'ALL', label: `Todos (${readbackOblsAll.length})` },
-                    { id: 'PENDING', label: `Pendentes (${pendingCount})` },
-                    { id: 'NOT_SETTLED', label: `Bloqueadas (${notSettledCount})` },
-                  ].map(f => `
-                    <button onclick="setPaginationPage('fluxoReadback', 1); store.update(s => s.readbackFilter = '${f.id}')" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer transition ${state.readbackFilter === f.id ? 'bg-navy-900 text-white' : 'bg-canvas text-slate-600 hover:bg-slate-200/70'}">${f.label}</button>
-                  `).join('')}
-                </div>
-              </div>
-
-              ${(() => {
-                const rbPage = paginateList(readbackObls, 'fluxoReadback', 5);
-                if (rbPage.total === 0) {
-                  return `<div class="py-10 text-center text-xs text-slate-400">Nenhuma obrigação em readback.</div>`;
-                }
-                return `
-                <div class="space-y-3">
-                  ${rbPage.items.map(o => {
-                    const isPending = o.readback.state === 'PENDING';
-                    return `
-                      <div class="rounded-xl border p-4 space-y-2.5 ${isPending ? 'border-semAmber-text/35 bg-semAmber-bg/15' : 'border-semRed-text/35 bg-semRed-bg/15'}">
-                        <div class="flex items-start justify-between gap-2">
-                          <div>
-                            <div class="flex flex-wrap items-baseline gap-2">
-                              <span class="font-semibold text-sm text-navy-900">${escapeHtml(labelProduct(o.owner.productId))}</span>
-                              <button onclick="openObligationDrawer('${o.obligationId}')" class="font-mono text-[11px] text-royal-600 hover:underline cursor-pointer">${o.obligationId}</button>
-                            </div>
-                            <div class="flex items-center gap-2 mt-1">
-                              ${renderDirectionBadge(o.direction)}
-                              <span class="text-slate-300">·</span>
-                              <span class="text-[11px] text-slate-500">${o.phase}</span>
-                            </div>
-                          </div>
-                          <div class="text-right shrink-0">
-                            <div class="font-display font-bold text-sm text-navy-900 tabular-nums">${formatBRL(o.amount.value)}</div>
-                            <div class="mt-1">${renderReadbackBadge(o.readback)}</div>
-                          </div>
-                        </div>
-
-                        <p class="text-xs text-slate-600">${escapeHtml(o.readback.message)}</p>
-
-                        ${isPending ? `
-                          <div class="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-borderSubtle/70">
-                            <button onclick="resolveReadback('${o.obligationId}', 'REJECT')" class="px-2.5 py-1.5 rounded-lg border border-semRed-text/30 text-semRed-text hover:bg-semRed-bg text-[11px] font-semibold cursor-pointer">
-                              Recusar e Bloquear
-                            </button>
-                            <button onclick="resolveReadback('${o.obligationId}', 'APPROVE')" class="px-3 py-1.5 rounded-lg bg-semGreen-text hover:opacity-90 text-white text-[11px] font-semibold cursor-pointer">
-                              ${o.readback.type === 'PLAN_CONFIRMATION' ? 'Confirmar Plano' : 'Aprovar Alçada'}
-                            </button>
-                          </div>
-                        ` : `
-                          <div class="pt-2 border-t border-borderSubtle/70 text-[11px] font-medium text-semRed-text">
-                            Liquidação impedida pelo produto responsável.
-                          </div>
-                        `}
-                      </div>
-                    `;
-                  }).join('')}
-                </div>
-                ${renderPaginationBar(rbPage, 'fluxoReadback', { embedded: true, sizes: [5, 10, 25] })}
-                `;
-              })()}
-            </section>
-          </div>
-        </div>
-      `;
-    }
-
-    /* =========================================================================
-       9. VIEW 3 — ESTEIRA & OBRIGAÇÕES (SEM ONBOARDING + VISÃO PERSONALIZADA)
+       9. VIEW — ESTEIRA DE LIQUIDAÇÃO (VISÃO TABELA PADRÃO + KANBAN)
        ========================================================================= */
     let showEsteiraOwnerPicker = false;
     let esteiraOwnerSearch = '';
@@ -2042,7 +1814,7 @@
           <!-- Header -->
           <div class="flex flex-wrap items-end justify-between gap-4">
             <div>
-              <h1 class="font-display font-bold text-xl sm:text-2xl text-navy-900">Esteira & Obrigações</h1>
+              <h1 class="font-display font-bold text-xl sm:text-2xl text-navy-900">Esteira de Liquidação</h1>
               <p class="text-xs text-slate-500 mt-0.5">Visão operacional das obrigações nas quatro fases da liquidação.</p>
             </div>
             <div class="flex flex-wrap items-center gap-2">
@@ -2309,15 +2081,17 @@
        10. VIEW 4 — PLANOS DE LIQUIDAÇÃO (FASE 01 · ONBOARDING / SettlementPlan)
        ========================================================================= */
     function renderPlanosView(state) {
-      const filteredObls = filterByGlobal(state.obligations, state);
-      const plans = filterPlansByGlobal(state.plans, state, filteredObls);
+      // Na tela de Planos de Liquidação todos os fluxos são exibidos por padrão (sem seletor de direção)
+      const planosState = Object.assign({}, state, { directionFilter: 'ALL' });
+      const filteredObls = filterByGlobal(state.obligations, planosState);
+      const plans = filterPlansByGlobal(state.plans, planosState, filteredObls);
 
       return `
         <div class="space-y-5">
           <div class="flex flex-wrap items-end justify-between gap-4">
             <div>
               <h1 class="font-display font-bold text-xl sm:text-2xl text-navy-900">Planos de Liquidação</h1>
-              <p class="text-xs text-slate-500 mt-0.5">Regras de elegibilidade, arranjos e políticas por produto (${plans.length}).</p>
+              <p class="text-xs text-slate-500 mt-0.5">Regras de liquidação por produto (${plans.length}).</p>
             </div>
             <button onclick="openNewPlanModal()" class="px-4 py-2 rounded-lg bg-navy-900 hover:bg-navy-800 text-white text-xs font-semibold transition cursor-pointer">
               + Novo Plano
@@ -2330,72 +2104,49 @@
               <button onclick="clearGlobalFilters()" class="px-3 py-1.5 rounded-lg bg-royal-600 text-white text-xs font-semibold cursor-pointer">Limpar filtros</button>
             </div>
           ` : (() => {
-            const plPage = paginateList(plans, 'planos', 6);
+            const plPage = paginateList(plans, 'planos', 10);
             return `
-          <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            ${plPage.items.map(p => {
-              const id = p.identification;
-              const pol = p.policies;
-              const isJsonOpen = state.selectedPlanJsonId === id.planId;
-              const linkedCount = filteredObls.filter(o => o.planId === id.planId).length;
-              return `
-                <div class="bg-white rounded-xl border border-borderLight p-5 space-y-4">
-                  <div class="flex items-start justify-between gap-3 pb-3 border-b border-borderSubtle">
-                    <div>
-                      <div class="flex flex-wrap items-baseline gap-2">
-                        <span class="font-display font-bold text-base text-navy-900">${escapeHtml(labelProduct(id.owner.productId))}</span>
-                        <span class="font-mono text-xs text-slate-400">${id.planId}</span>
-                      </div>
-                      <div class="text-xs text-slate-500 mt-0.5">
-                        ${p.segment} · ${escapeHtml(labelOperator(id.owner.operatorId))} · v${id.version} (${labelPlanStatus(p.status)}) · desde ${formatDateBR(id.effectivePeriod.from)}
-                      </div>
-                    </div>
-                    <button onclick="store.update(s => s.selectedPlanJsonId = s.selectedPlanJsonId === '${id.planId}' ? null : '${id.planId}')" class="px-2.5 py-1 rounded-lg border border-borderLight text-[11px] font-semibold text-slate-600 hover:text-navy-900 hover:bg-canvas cursor-pointer shrink-0">
-                      ${isJsonOpen ? 'Ocultar JSON' : 'JSON'}
-                    </button>
-                  </div>
-
-                  <div class="grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-2.5 text-xs">
-                    <div>
-                      <span class="text-[11px] text-slate-400 block">Fluxos</span>
-                      <div class="flex flex-wrap gap-2 mt-0.5">${[...(p.eligibility.directions || [])].sort((a, b) => (a === 'CASHIN' ? 0 : 1) - (b === 'CASHIN' ? 0 : 1)).map(renderDirectionBadge).join('')}</div>
-                    </div>
-                    <div>
-                      <span class="text-[11px] text-slate-400 block">Arranjos (prioridade)</span>
-                      <span class="font-medium text-navy-900">${p.routing.allowedScheme.map((sc, i) => `${i + 1}. ${labelScheme(sc)}`).join(' · ')}</span>
-                    </div>
-                    <div>
-                      <span class="text-[11px] text-slate-400 block">Horário de corte</span>
-                      <span class="font-medium text-navy-900 tabular-nums">${pol.cutoff.time} <span class="text-slate-400">(${pol.businessHours.from}–${pol.businessHours.to})</span></span>
-                    </div>
-                    <div>
-                      <span class="text-[11px] text-slate-400 block">Limite diário</span>
-                      <span class="font-medium text-navy-900 tabular-nums">${formatBRL(pol.limits.dailyAmount)}</span>
-                    </div>
-                    <div>
-                      <span class="text-[11px] text-slate-400 block">Retentativas & Fallback</span>
-                      <span class="font-medium text-navy-900">${pol.retry.maximumAttempts}x (${labelDuration(pol.retry.interval)}) · ${pol.retry.fallback.map(labelFallback).join(' → ')}</span>
-                    </div>
-                    <div>
-                      <span class="text-[11px] text-slate-400 block">Readback</span>
-                      <span class="font-medium text-navy-900">${pol.readback.events.map(labelReadback).join(' · ')}</span>
-                    </div>
-                  </div>
-
-                  ${isJsonOpen ? `
-                    <pre class="rounded-lg bg-navy-900 text-blue-100 p-3.5 text-[11px] font-mono overflow-x-auto max-h-64">${escapeHtml(JSON.stringify({ settlementPlan: { identification: p.identification, eligibility: p.eligibility, routing: p.routing, policies: p.policies } }, null, 2))}</pre>
-                  ` : ''}
-
-                  <div class="flex items-center justify-between text-xs text-slate-500 pt-2.5 border-t border-borderSubtle">
-                    <span>${linkedCount} obrigação(ões)</span>
-                    <button onclick="store.update(s => { s.activeRoute='esteira'; s.esteiraOwnerFilters=['${id.owner.productId}']; s.esteiraPreset='all'; s.esteiraSchemeFilter='ALL'; }); window.location.hash='#/esteira';" class="text-royal-600 font-semibold hover:underline cursor-pointer">Ver obrigações →</button>
-                  </div>
-                </div>
-              `;
-            }).join('')}
-          </div>
           <div class="bg-white rounded-xl border border-borderLight overflow-hidden">
-            ${renderPaginationBar(plPage, 'planos', { sizes: [6, 12, 24, 50] })}
+            <div class="overflow-x-auto">
+              <table class="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr class="bg-canvas/80 border-b border-borderSubtle text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
+                    <th class="py-3 px-4">Plano de Liquidação</th>
+                    <th class="py-3 px-4 text-right">Limite diário</th>
+                    <th class="py-3 px-4">Arranjos (prioridade)</th>
+                    <th class="py-3 px-4 whitespace-nowrap">Horário de corte</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-borderSubtle">
+                  ${plPage.items.map(p => {
+                    const id = p.identification;
+                    const pol = p.policies;
+                    return `
+                      <tr class="hover:bg-royal-50/40 transition">
+                        <td class="py-3.5 px-4">
+                          <div class="font-semibold text-navy-900">${escapeHtml(labelProduct(id.owner.productId))}</div>
+                          <div class="text-[11px] text-slate-400 mt-0.5 flex flex-wrap items-center gap-1.5">
+                            <span class="font-mono">${id.planId}</span>
+                            <span>·</span>
+                            <span>${p.segment}</span>
+                          </div>
+                        </td>
+                        <td class="py-3.5 px-4 text-right font-display font-bold text-navy-900 tabular-nums whitespace-nowrap">
+                          ${formatBRL(pol.limits.dailyAmount)}
+                        </td>
+                        <td class="py-3.5 px-4 text-navy-900 font-medium">
+                          ${p.routing.allowedScheme.map((sc, i) => `<span class="inline-flex items-center gap-1 mr-2 whitespace-nowrap"><span class="text-[10px] text-slate-400 font-semibold">${i + 1}.</span>${escapeHtml(labelScheme(sc))}</span>`).join('')}
+                        </td>
+                        <td class="py-3.5 px-4 font-semibold text-navy-900 tabular-nums whitespace-nowrap">
+                          ${pol.cutoff.time}
+                        </td>
+                      </tr>
+                    `;
+                  }).join('')}
+                </tbody>
+              </table>
+            </div>
+            ${renderPaginationBar(plPage, 'planos', { embedded: true, sizes: [10, 20, 50] })}
           </div>
           `;
           })()}
@@ -2404,85 +2155,270 @@
     }
 
     /* =========================================================================
-       11. VIEW 5 — CONCILIAÇÃO & EXCEÇÕES (CONCILIAÇÃO DO DIA + CONTA RESERVA + FAILS)
+       11. VIEW — CONCILIAÇÃO E READBACK (GRÁFICO HORIZONTAL + READBACK + RECEBIMENTOS SEM IDENTIFICAÇÃO DIRETA)
        ========================================================================= */
+    const CONCILIACAO_HISTORICAL_DAYS = [
+      { key: '13/01', label: '13/01', atacado: { outPrev: 3640000000, outLiq: 3580000000, inPrev: 3120000000, inLiq: 3095000000 }, varejo: { outPrev: 325000000, outLiq: 321000000, inPrev: 448000000, inLiq: 444000000 } },
+      { key: '12/01', label: '12/01', atacado: { outPrev: 3290000000, outLiq: 3290000000, inPrev: 2940000000, inLiq: 2940000000 }, varejo: { outPrev: 298000000, outLiq: 298000000, inPrev: 412000000, inLiq: 412000000 } },
+      { key: '11/01', label: '11/01', atacado: { outPrev: 2850000000, outLiq: 2850000000, inPrev: 2680000000, inLiq: 2680000000 }, varejo: { outPrev: 274000000, outLiq: 274000000, inPrev: 389000000, inLiq: 389000000 } },
+    ];
+
+    function renderConciliacaoHorizontalBarChart(state, summary) {
+      const seg = state.segmentFilter || 'Todos';
+      const dir = state.directionFilter || 'ALL';
+      const showOut = dir !== 'CASHIN';
+      const showIn = dir !== 'CASHOUT';
+
+      const pickHist = (h) => {
+        if (seg === 'Atacado') return h.atacado;
+        if (seg === 'Varejo') return h.varejo;
+        return {
+          outPrev: h.atacado.outPrev + h.varejo.outPrev,
+          outLiq: h.atacado.outLiq + h.varejo.outLiq,
+          inPrev: h.atacado.inPrev + h.varejo.inPrev,
+          inLiq: h.atacado.inLiq + h.varejo.inLiq,
+        };
+      };
+
+      const rows = [
+        {
+          label: '15/01',
+          sub: 'Amanhã',
+          isToday: false,
+          outPrev: summary.outPrevistoAmanha,
+          outLiq: 0,
+          inPrev: summary.inPrevistoAmanha,
+          inLiq: 0,
+        },
+        {
+          label: '14/01',
+          sub: 'Hoje',
+          isToday: true,
+          outPrev: summary.outPrevisto,
+          outLiq: summary.outLiquidado,
+          inPrev: summary.inPrevisto,
+          inLiq: summary.inLiquidado,
+        },
+        ...CONCILIACAO_HISTORICAL_DAYS.map(h => {
+          const v = pickHist(h);
+          return {
+            label: h.label,
+            sub: 'Liquidado',
+            isToday: false,
+            outPrev: v.outPrev,
+            outLiq: v.outLiq,
+            inPrev: v.inPrev,
+            inLiq: v.inLiq,
+          };
+        }),
+      ];
+
+      const maxCandidates = rows.flatMap(r => {
+        const arr = [];
+        if (showOut) arr.push(r.outPrev, r.outLiq);
+        if (showIn) arr.push(r.inPrev, r.inLiq);
+        return arr;
+      });
+      const rawMax = Math.max(...maxCandidates, 100000);
+      const rawStep = rawMax / 4;
+      const mag = Math.pow(10, Math.floor(Math.log10(rawStep)));
+      const norm = rawStep / mag;
+      const niceNorm = norm <= 1 ? 1 : norm <= 1.25 ? 1.25 : norm <= 1.5 ? 1.5 : norm <= 2 ? 2 : norm <= 2.5 ? 2.5 : norm <= 5 ? 5 : 10;
+      const tickStep = niceNorm * mag;
+      const xMax = tickStep * 4;
+      const ticks = [0, tickStep, tickStep * 2, tickStep * 3, xMax];
+
+      const W = 860;
+      const rowH = (showOut && showIn) ? 56 : 40;
+      const padL = 82;
+      const padR = 96;
+      const padT = 14;
+      const padB = 34;
+      const plotW = W - padL - padR;
+      const plotH = rows.length * rowH;
+      const H = padT + plotH + padB;
+      const barH = (showOut && showIn) ? 14 : 18;
+      const barGap = 5;
+
+      const gridMarkup = ticks.map(tv => {
+        const x = padL + (tv / xMax) * plotW;
+        return `
+          <line x1="${x.toFixed(1)}" y1="${padT}" x2="${x.toFixed(1)}" y2="${(padT + plotH).toFixed(1)}" stroke="${tv === 0 ? '#D8DEE8' : '#E3E9F2'}" stroke-width="${tv === 0 ? 1.2 : 1}" ${tv === 0 ? '' : 'stroke-dasharray="3 3"'} />
+          <text x="${x.toFixed(1)}" y="${(padT + plotH + 20).toFixed(1)}" text-anchor="middle" fill="#5A6478" font-size="10.5" font-family="Inter, sans-serif">${escapeHtml(formatAxisBRL(tv))}</text>
+        `;
+      }).join('');
+
+      const rowsMarkup = rows.map((r, idx) => {
+        const topY = padT + idx * rowH;
+        const midY = topY + rowH / 2;
+        const outY = (showOut && showIn) ? (midY - barH - barGap / 2) : (midY - barH / 2);
+        const inY = (showOut && showIn) ? (midY + barGap / 2) : (midY - barH / 2);
+
+        const outPrevW = r.outPrev > 0 ? Math.max(4, (r.outPrev / xMax) * plotW) : 0;
+        const outLiqW = r.outLiq > 0 ? Math.min(outPrevW, Math.max(3, (r.outLiq / xMax) * plotW)) : 0;
+        const inPrevW = r.inPrev > 0 ? Math.max(4, (r.inPrev / xMax) * plotW) : 0;
+        const inLiqW = r.inLiq > 0 ? Math.min(inPrevW, Math.max(3, (r.inLiq / xMax) * plotW)) : 0;
+
+        const outOpen = Math.max(0, r.outPrev - r.outLiq);
+        const inOpen = Math.max(0, r.inPrev - r.inLiq);
+
+        return `
+          <g>
+            ${r.isToday ? `<rect x="4" y="${(topY + 2).toFixed(1)}" width="${W - 8}" height="${(rowH - 4).toFixed(1)}" rx="8" fill="#F2F6FC" />` : ''}
+            <text x="${padL - 12}" y="${(midY - 2).toFixed(1)}" text-anchor="end" fill="${r.isToday ? '#1F5FA8' : '#16213A'}" font-size="11.5" font-weight="700" font-family="Inter, sans-serif">${escapeHtml(r.label)}</text>
+            <text x="${padL - 12}" y="${(midY + 11).toFixed(1)}" text-anchor="end" fill="${r.isToday ? '#1F5FA8' : '#7A8599'}" font-size="9.5" font-weight="${r.isToday ? '600' : '400'}" font-family="Inter, sans-serif">${escapeHtml(r.sub)}</text>
+
+            ${showOut ? `
+              <g class="cursor-pointer">
+                <title>${r.label} (${r.sub}) · Desembolsos — Previsto: ${formatBRL(r.outPrev)} | Liquidado: ${formatBRL(r.outLiq)} | Em aberto: ${formatBRL(outOpen)}</title>
+                ${outPrevW > 0 ? `<rect x="${padL}" y="${outY.toFixed(1)}" width="${outPrevW.toFixed(1)}" height="${barH}" rx="4" fill="#D4DEF2" />` : ''}
+                ${outLiqW > 0 ? `<rect x="${padL}" y="${outY.toFixed(1)}" width="${outLiqW.toFixed(1)}" height="${barH}" rx="4" fill="#1B2A6B" />` : ''}
+                <text x="${(padL + outPrevW + 8).toFixed(1)}" y="${(outY + barH - 3).toFixed(1)}" fill="#16213A" font-size="10" font-weight="600" font-family="Inter, sans-serif">${escapeHtml(formatCompactBRL(r.outPrev))}</text>
+              </g>
+            ` : ''}
+
+            ${showIn ? `
+              <g class="cursor-pointer">
+                <title>${r.label} (${r.sub}) · Recebimentos — Previsto: ${formatBRL(r.inPrev)} | Liquidado: ${formatBRL(r.inLiq)} | Em aberto: ${formatBRL(inOpen)}</title>
+                ${inPrevW > 0 ? `<rect x="${padL}" y="${inY.toFixed(1)}" width="${inPrevW.toFixed(1)}" height="${barH}" rx="4" fill="#C7D9F6" />` : ''}
+                ${inLiqW > 0 ? `<rect x="${padL}" y="${inY.toFixed(1)}" width="${inLiqW.toFixed(1)}" height="${barH}" rx="4" fill="#3B6FE0" />` : ''}
+                <text x="${(padL + inPrevW + 8).toFixed(1)}" y="${(inY + barH - 3).toFixed(1)}" fill="#1F5FA8" font-size="10" font-weight="600" font-family="Inter, sans-serif">${escapeHtml(formatCompactBRL(r.inPrev))}</text>
+              </g>
+            ` : ''}
+          </g>
+        `;
+      }).join('');
+
+      return `
+        <section class="bg-white rounded-xl border border-borderLight p-5 space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 class="font-display font-bold text-sm sm:text-base text-navy-900">Previsto vs. Liquidado por Data</h2>
+            </div>
+            <div class="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px] text-slate-600 font-medium">
+              ${showOut ? `
+                <span class="inline-flex items-center gap-1.5">
+                  <span class="w-2.5 h-2.5 rounded-sm bg-navy-800"></span>
+                  <span>↗ Desembolso Liquidado</span>
+                </span>
+                <span class="inline-flex items-center gap-1.5">
+                  <span class="w-2.5 h-2.5 rounded-sm" style="background:#D4DEF2"></span>
+                  <span>↗ Desembolso Previsto</span>
+                </span>
+              ` : ''}
+              ${showIn ? `
+                <span class="inline-flex items-center gap-1.5">
+                  <span class="w-2.5 h-2.5 rounded-sm bg-royal-500"></span>
+                  <span>↙ Recebimento Liquidado</span>
+                </span>
+                <span class="inline-flex items-center gap-1.5">
+                  <span class="w-2.5 h-2.5 rounded-sm" style="background:#C7D9F6"></span>
+                  <span>↙ Recebimento Previsto</span>
+                </span>
+              ` : ''}
+            </div>
+          </div>
+
+          <div class="overflow-x-auto -mx-2 px-2">
+            <svg viewBox="0 0 ${W} ${H}" class="w-full min-w-[600px] h-auto" role="img" aria-label="Gráfico de barras horizontais de valores previstos e liquidados em reais por data">
+              ${gridMarkup}
+              ${rowsMarkup}
+            </svg>
+          </div>
+        </section>
+      `;
+    }
+
     function renderConciliacaoView(state) {
       const obls = filterByGlobal(state.obligations, state);
       const summary = computeDirectionSummary(obls);
 
+      const pendingReadbacks = obls
+        .filter(o => o.readback && o.readback.state === 'PENDING')
+        .sort((a, b) => b.amount.value - a.amount.value);
+
       const reserve = filterReserveByGlobal(state.reserveEntries, state);
       const openCashIn = obls.filter(o => o.direction === 'CASHIN' && o.status !== 'SETTLED' && o.status !== 'CANCELLED');
-      const exceptions = obls.filter(o => o.phase === 'Fails' || o.status === 'BLOCKED_NOT_SETTLED' || o.status === 'NOT_SETTLED' || o.status === 'REJECTED');
 
       return `
         <div class="space-y-6">
           <div>
-            <h1 class="font-display font-bold text-xl sm:text-2xl text-navy-900">Conciliação & Exceções</h1>
-            <p class="text-xs text-slate-500 mt-0.5">Previsto vs. liquidado no dia, projeção para amanhã, Conta Reserva e exceções.</p>
+            <h1 class="font-display font-bold text-xl sm:text-2xl text-navy-900">Conciliação e Readback</h1>
+            <p class="text-xs text-slate-500 mt-0.5">Previsto vs. liquidado por data, aprovações de readback e recebimentos sem identificação direta.</p>
           </div>
 
-          <!-- Resumo Previsto vs. Liquidado + Projeção de Amanhã -->
-          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div class="bg-white rounded-xl border border-borderLight p-5 flex flex-col justify-between gap-4">
-              <div class="space-y-2.5">
-                <div class="flex items-center justify-between gap-2">
-                  <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Desembolsos · Previsto vs. Liquidado</span>
-                  <span class="px-2 py-0.5 rounded-md bg-canvas border border-borderSubtle text-[10px] font-semibold text-slate-500 tabular-nums">Hoje · 14/01</span>
-                </div>
-                <div class="flex items-baseline justify-between gap-2">
-                  <span class="text-xs text-slate-500">Previsto (${summary.outAgendadasCount} agendadas)</span>
-                  <span class="font-display font-bold text-lg text-navy-900 tabular-nums">${formatBRL(summary.outPrevisto)}</span>
-                </div>
-                <div class="flex items-baseline justify-between gap-2">
-                  <span class="text-xs text-slate-500">Liquidado (${summary.outLiquidadasCount} liquidadas)</span>
-                  <span class="font-display font-bold text-base text-semGreen-text tabular-nums">${formatBRL(summary.outLiquidado)}</span>
-                </div>
-                <div class="flex items-baseline justify-between gap-2 pt-2 border-t border-borderSubtle">
-                  <span class="text-xs font-semibold text-navy-900">Em aberto (${summary.outEmAbertoCount})</span>
-                  <span class="font-display font-bold text-base text-semAmber-text tabular-nums">${formatBRL(summary.outEmAberto)}</span>
-                </div>
-              </div>
+          <!-- Gráfico de Barras Horizontais (Eixo X = R$, Eixo Y = Datas) -->
+          ${renderConciliacaoHorizontalBarChart(state, summary)}
 
-              <div class="rounded-lg bg-canvas/70 border border-borderSubtle px-3.5 py-2.5 flex flex-wrap items-baseline justify-between gap-2">
-                <span class="text-xs text-slate-600">Previsto para amanhã <span class="text-slate-400">(15/01 · ${summary.outAmanhaCount} agendadas)</span></span>
-                <span class="font-display font-bold text-sm text-navy-900 tabular-nums">${formatBRL(summary.outPrevistoAmanha)}</span>
-              </div>
+          <!-- Readback (Obrigações pendentes de aprovação — Desembolso e Recebimento) -->
+          ${(() => {
+            const rbPage = paginateList(pendingReadbacks, 'concReadback', 5);
+            return `
+          <section class="bg-white rounded-xl border border-borderLight p-5 space-y-3">
+            <div class="flex items-center justify-between gap-2">
+              <h2 class="font-display font-bold text-base text-navy-900">Readback</h2>
+              <span class="text-xs text-slate-400 tabular-nums">${pendingReadbacks.length.toLocaleString('pt-BR')} pendente(s)</span>
             </div>
 
-            <div class="bg-white rounded-xl border border-borderLight p-5 flex flex-col justify-between gap-4">
-              <div class="space-y-2.5">
-                <div class="flex items-center justify-between gap-2">
-                  <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Recebimentos · Previsto vs. Liquidado</span>
-                  <span class="px-2 py-0.5 rounded-md bg-canvas border border-borderSubtle text-[10px] font-semibold text-slate-500 tabular-nums">Hoje · 14/01</span>
-                </div>
-                <div class="flex items-baseline justify-between gap-2">
-                  <span class="text-xs text-slate-500">Previsto (${summary.inAgendadasCount} agendadas)</span>
-                  <span class="font-display font-bold text-lg text-navy-900 tabular-nums">${formatBRL(summary.inPrevisto)}</span>
-                </div>
-                <div class="flex items-baseline justify-between gap-2">
-                  <span class="text-xs text-slate-500">Liquidado (${summary.inLiquidadasCount} liquidadas)</span>
-                  <span class="font-display font-bold text-base text-semGreen-text tabular-nums">${formatBRL(summary.inLiquidado)}</span>
-                </div>
-                <div class="flex items-baseline justify-between gap-2 pt-2 border-t border-borderSubtle">
-                  <span class="text-xs font-semibold text-navy-900">Em aberto (${summary.inEmAbertoCount})</span>
-                  <span class="font-display font-bold text-base text-semAmber-text tabular-nums">${formatBRL(summary.inEmAberto)}</span>
-                </div>
+            ${rbPage.total === 0 ? `
+              <div class="py-6 text-center text-xs text-slate-400">
+                Nenhuma obrigação pendente de readback para o filtro atual.
               </div>
-
-              <div class="rounded-lg bg-canvas/70 border border-borderSubtle px-3.5 py-2.5 flex flex-wrap items-baseline justify-between gap-2">
-                <span class="text-xs text-slate-600">Previsto para amanhã <span class="text-slate-400">(15/01 · ${summary.inAmanhaCount} agendadas)</span></span>
-                <span class="font-display font-bold text-sm text-navy-900 tabular-nums">${formatBRL(summary.inPrevistoAmanha)}</span>
+            ` : `
+              <div class="overflow-x-auto -mx-5 px-5">
+                <table class="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr class="border-b border-borderSubtle text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
+                      <th class="py-2.5 pr-4">Obrigação</th>
+                      <th class="py-2.5 pr-4">Motivo</th>
+                      <th class="py-2.5 pr-4 text-right whitespace-nowrap">Valor</th>
+                      <th class="py-2.5 text-right whitespace-nowrap">Ação</th>
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y divide-borderSubtle">
+                    ${rbPage.items.map(o => `
+                      <tr class="hover:bg-canvas/60 transition">
+                        <td class="py-3 pr-4 align-top whitespace-nowrap">
+                          <div class="flex items-center gap-2">
+                            <button onclick="openObligationDrawer('${o.obligationId}')" class="font-mono font-semibold text-xs text-royal-600 hover:underline cursor-pointer">${o.obligationId}</button>
+                            ${renderDirectionBadge(o.direction)}
+                          </div>
+                          <div class="text-[11px] text-slate-500 mt-0.5">${escapeHtml(labelProduct(o.owner.productId))} · Venc. ${formatDateBR(o.dueDate)}</div>
+                        </td>
+                        <td class="py-3 pr-4 align-top text-slate-600 max-w-md leading-relaxed">
+                          ${escapeHtml(o.readback?.message || 'Aguardando aprovação do produto responsável.')}
+                        </td>
+                        <td class="py-3 pr-4 align-top text-right font-display font-bold text-sm text-navy-900 tabular-nums whitespace-nowrap">
+                          ${formatBRL(o.amount.value)}
+                        </td>
+                        <td class="py-3 align-top text-right whitespace-nowrap">
+                          <div class="inline-flex items-center gap-1.5">
+                            <button onclick="resolveReadback('${o.obligationId}', 'REJECT')" class="px-2.5 py-1.5 rounded-lg border border-semRed-text/30 text-semRed-text hover:bg-semRed-bg text-xs font-semibold transition cursor-pointer">
+                              Recusar
+                            </button>
+                            <button onclick="resolveReadback('${o.obligationId}', 'APPROVE')" class="px-3 py-1.5 rounded-lg bg-semGreen-text hover:opacity-90 text-white text-xs font-semibold transition cursor-pointer">
+                              Aprovar
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    `).join('')}
+                  </tbody>
+                </table>
               </div>
-            </div>
-          </div>
+              ${renderPaginationBar(rbPage, 'concReadback', { embedded: true, sizes: [5, 10, 25, 50] })}
+            `}
+          </section>
+            `;
+          })()}
 
-          <!-- Conta Reserva -->
+          <!-- Recebimentos sem identificação direta -->
           ${(() => {
             const resPage = paginateList(reserve, 'concReserve', 5);
             return `
           <section class="bg-white rounded-xl border border-borderLight p-5 space-y-3">
             <div class="flex items-center justify-between">
-              <h2 class="font-display font-bold text-base text-navy-900">Conta Reserva</h2>
+              <h2 class="font-display font-bold text-base text-navy-900">Recebimentos sem identificação direta</h2>
               <span class="text-xs text-slate-400 tabular-nums">${reserve.length.toLocaleString('pt-BR')} lançamento(s)</span>
             </div>
 
@@ -2490,8 +2426,8 @@
               ${resPage.total === 0 ? `
                 <div class="py-6 text-center text-xs text-slate-400">
                   ${state.directionFilter === 'CASHOUT'
-                    ? 'A Conta Reserva exibe apenas recebimentos.'
-                    : 'Nenhuma entrada em Conta Reserva para o filtro atual.'}
+                    ? 'Esta seção exibe apenas recebimentos sem identificação direta.'
+                    : 'Nenhum recebimento sem identificação direta para o filtro atual.'}
                 </div>
               ` : resPage.items.map(r => {
                 const candidate = openCashIn.find(o => o.amount.value === r.amount) || openCashIn[0];
@@ -2520,40 +2456,6 @@
               }).join('')}
             </div>
             ${renderPaginationBar(resPage, 'concReserve', { embedded: true, sizes: [5, 10, 25, 50] })}
-          </section>
-            `;
-          })()}
-
-          <!-- Exceções -->
-          ${(() => {
-            const excPage = paginateList(exceptions, 'concExceptions', 5);
-            return `
-          <section class="bg-white rounded-xl border border-borderLight p-5 space-y-3">
-            <div class="flex items-center justify-between">
-              <h2 class="font-display font-bold text-base text-navy-900">Exceções e Bloqueios</h2>
-              <span class="text-xs text-slate-400 tabular-nums">${exceptions.length.toLocaleString('pt-BR')} ocorrência(s)</span>
-            </div>
-            ${excPage.total === 0 ? `<div class="py-8 text-center text-xs text-slate-400">Nenhuma exceção ativa.</div>` : `
-              <div class="divide-y divide-borderSubtle">
-                ${excPage.items.map(o => `
-                  <div onclick="openObligationDrawer('${o.obligationId}')" class="py-3 flex flex-wrap items-center justify-between gap-3 hover:bg-canvas px-2 rounded-lg cursor-pointer">
-                    <div class="space-y-0.5">
-                      <div class="flex flex-wrap items-center gap-2">
-                        <span class="text-xs font-semibold text-navy-900">${escapeHtml(labelProduct(o.owner.productId))}</span>
-                        <span class="font-mono text-xs text-royal-600">${o.obligationId}</span>
-                        ${renderStatusBadge(o.status)}
-                      </div>
-                      <div class="text-xs text-semRed-text">${escapeHtml(o.delay?.reason || o.readback?.message || 'Exceção registrada')}</div>
-                    </div>
-                    <div class="text-right">
-                      <div class="font-display font-bold text-sm text-navy-900 tabular-nums">${formatBRL(o.amount.value)}</div>
-                      <div class="text-[11px] text-slate-400">${o.orders.length} tentativa(s)</div>
-                    </div>
-                  </div>
-                `).join('')}
-              </div>
-              ${renderPaginationBar(excPage, 'concExceptions', { embedded: true, sizes: [5, 10, 25, 50] })}
-            `}
           </section>
             `;
           })()}
@@ -2618,8 +2520,8 @@
                   <p class="text-slate-700">${escapeHtml(o.readback.message)}</p>
                   ${o.readback.state === 'PENDING' ? `
                     <div class="flex flex-wrap gap-2 pt-1">
-                      <button onclick="resolveReadback('${o.obligationId}', 'APPROVE')" class="px-3 py-1.5 rounded-lg bg-semGreen-text text-white font-semibold cursor-pointer">Aprovar (${escapeHtml(labelProduct(o.owner.productId))})</button>
-                      <button onclick="resolveReadback('${o.obligationId}', 'REJECT')" class="px-3 py-1.5 rounded-lg border border-semRed-text/30 text-semRed-text hover:bg-semRed-bg font-semibold cursor-pointer">Recusar e Bloquear</button>
+                      <button onclick="resolveReadback('${o.obligationId}', 'APPROVE')" class="px-3 py-1.5 rounded-lg bg-semGreen-text text-white font-semibold cursor-pointer">Aprovar</button>
+                      <button onclick="resolveReadback('${o.obligationId}', 'REJECT')" class="px-3 py-1.5 rounded-lg border border-semRed-text/30 text-semRed-text hover:bg-semRed-bg font-semibold cursor-pointer">Recusar</button>
                     </div>
                   ` : `
                     <div class="text-[11px] font-medium text-semRed-text">Liquidação impedida enquanto a obrigação estiver bloqueada no readback.</div>
@@ -3119,14 +3021,8 @@
               <p class="text-xs text-slate-500 mt-0.5">Simule o envio de obrigações ao HLIQ e acompanhe a validação contra os planos ativos.</p>
             </div>
             <div class="flex flex-wrap items-center gap-2">
-              <button onclick="openSandboxProfileModal(null)" class="px-3.5 py-2 rounded-lg text-xs font-semibold bg-navy-900 hover:bg-navy-800 text-white transition cursor-pointer">
-                + Novo Cenário
-              </button>
-              <button onclick="openResetConfirmModal()" class="px-3.5 py-2 rounded-lg text-xs font-semibold bg-white hover:bg-canvas text-navy-900 border border-borderLight transition cursor-pointer">
-                Restaurar
-              </button>
-              <button onclick="dispatchAllSandboxProfiles()" ${profiles.length === 0 ? 'disabled' : ''} class="px-4 py-2 rounded-lg text-xs font-semibold bg-royal-600 hover:bg-royal-500 disabled:opacity-40 text-white transition cursor-pointer">
-                Disparar todos (${profiles.length})
+              <button type="button" onclick="toggleContinuousSandboxDispatch()" aria-pressed="${sandboxContinuousDispatch ? 'true' : 'false'}" ${profiles.length === 0 ? 'disabled' : ''} class="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold disabled:opacity-40 transition cursor-pointer ${sandboxContinuousDispatch ? 'bg-semRed-text hover:opacity-90 text-white ring-2 ring-semRed-text/30' : 'bg-royal-600 hover:bg-royal-500 text-white'}">
+                ${sandboxContinuousDispatch ? '<span class="w-2 h-2 rounded-full bg-white animate-pulse"></span><span>Disparar Todos · Ativo (Desativar)</span>' : `<span>Disparar Todos (${profiles.length})</span>`}
               </button>
             </div>
           </div>
@@ -3193,7 +3089,7 @@
               <div class="lg:col-span-4 space-y-3">
                 <div class="font-display font-bold text-sm text-navy-900">Desfecho</div>
 
-                <div id="sbx-res-wait" onclick="store.update(s => { s.activeRoute='fluxo'; s.selectedOwner='ALL'; s.readbackFilter='PENDING'; }); window.location.hash='#/fluxo';"
+                <div id="sbx-res-wait" onclick="navigate('conciliacao')"
                   class="bg-white hover:bg-semAmber-bg/30 border border-borderLight hover:border-semAmber-text/40 rounded-xl p-4 flex items-center justify-between gap-3 transition cursor-pointer">
                   <div class="min-w-0">
                     <div class="font-display font-bold text-sm text-navy-900">Aguardando Produto</div>
@@ -3211,7 +3107,7 @@
                   <div class="font-display font-bold text-2xl text-semRed-text tabular-nums shrink-0">${countFailOrBlocked}</div>
                 </div>
 
-                <div id="sbx-res-ok" onclick="store.update(s => { s.activeRoute='esteira'; s.esteiraPreset='all'; s.esteiraOwnerFilters=[]; s.esteiraSchemeFilter='ALL'; }); window.location.hash='#/esteira';"
+                <div id="sbx-res-ok" onclick="navigate('esteira')"
                   class="bg-white hover:bg-semGreen-bg/30 border border-borderLight hover:border-semGreen-text/40 rounded-xl p-4 flex items-center justify-between gap-3 transition cursor-pointer">
                   <div class="min-w-0">
                     <div class="font-display font-bold text-sm text-navy-900">Liquidadas</div>
@@ -3566,6 +3462,7 @@
       // Persiste a nova obrigação + evento + log do Sandbox
       store.update(s => {
         s.obligations.unshift(res.obl);
+        if (s.obligations.length > 650) s.obligations.length = 650;
         const target = s.sandboxProfiles.find(x => x.id === profileId);
         if (target) target.lastOutcome = res.badgeLabel;
         s.sandboxLogs.unshift({
@@ -3607,12 +3504,54 @@
       }
     }
 
-    async function dispatchAllSandboxProfiles() {
-      const visibleIds = filterSandboxProfiles(store.getState().sandboxProfiles || [], store.getState()).map(p => p.id);
-      for (const id of visibleIds) {
-        if (store.getState().activeRoute !== 'sandbox') break;
-        await dispatchSandboxProfile(id);
+    let sandboxContinuousDispatch = false;
+    let sandboxContinuousRunId = 0;
+
+    function stopContinuousSandboxDispatch(silent = false) {
+      if (!sandboxContinuousDispatch) return;
+      sandboxContinuousDispatch = false;
+      sandboxContinuousRunId += 1;
+      if (!silent) {
+        showToast('Disparo contínuo desativado.', 'info');
+        renderApp(store.getState());
       }
+    }
+
+    async function toggleContinuousSandboxDispatch() {
+      if (sandboxContinuousDispatch) {
+        stopContinuousSandboxDispatch(false);
+        return;
+      }
+      const initialIds = filterSandboxProfiles(store.getState().sandboxProfiles || [], store.getState()).map(p => p.id);
+      if (initialIds.length === 0) return;
+
+      sandboxContinuousDispatch = true;
+      const myRunId = ++sandboxContinuousRunId;
+      renderApp(store.getState());
+      showToast('Disparo contínuo ativado — clique novamente no botão para desativar.', 'info');
+
+      let cursor = 0;
+      while (sandboxContinuousDispatch && sandboxContinuousRunId === myRunId) {
+        if (store.getState().activeRoute !== 'sandbox') {
+          sandboxContinuousDispatch = false;
+          break;
+        }
+        const visibleIds = filterSandboxProfiles(store.getState().sandboxProfiles || [], store.getState()).map(p => p.id);
+        if (visibleIds.length === 0) {
+          sandboxContinuousDispatch = false;
+          renderApp(store.getState());
+          break;
+        }
+        const nextId = visibleIds[cursor % visibleIds.length];
+        cursor += 1;
+        await dispatchSandboxProfile(nextId);
+        if (!sandboxContinuousDispatch || sandboxContinuousRunId !== myRunId) break;
+        await new Promise(r => setTimeout(r, 450));
+      }
+    }
+
+    async function dispatchAllSandboxProfiles() {
+      return toggleContinuousSandboxDispatch();
     }
 
     function removeSandboxProfile(profileId) {
@@ -3865,10 +3804,10 @@
           main.innerHTML = renderSandboxView(state);
           requestAnimationFrame(drawSandboxConnections);
           break;
-        case 'fluxo': main.innerHTML = renderFluxoView(state); break;
+        case 'fluxo':
+        case 'conciliacao': main.innerHTML = renderConciliacaoView(state); break;
         case 'esteira': main.innerHTML = renderEsteiraView(state); break;
         case 'planos': main.innerHTML = renderPlanosView(state); break;
-        case 'conciliacao': main.innerHTML = renderConciliacaoView(state); break;
         case 'eventos': main.innerHTML = renderEventosView(state); break;
         default: main.innerHTML = renderDashboardView(state);
       }
