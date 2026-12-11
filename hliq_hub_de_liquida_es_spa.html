@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>HLIQ — Hub de Liquidações | Atacado & Varejo</title>
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23152550'/%3E%3Cpath d='M18 5L8 18h7l-1 9 10-13h-7l1-9z' fill='%232F6BFF' stroke='%23fff' stroke-width='1.5' stroke-linejoin='round'/%3E%3C/svg%3E" />
+  <title>HLIQ Platform — Hub de Liquidações | Atacado & Varejo</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2314275F'/%3E%3Cpath d='M18 5L8 18h7l-1 9 10-13h-7l1-9z' fill='%231F5FA8' stroke='%23fff' stroke-width='1.5' stroke-linejoin='round'/%3E%3C/svg%3E" />
 
   <!-- Google Fonts: Host Grotesk (Display) & Open Sans (Body) -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -23,39 +23,39 @@
           },
           colors: {
             navy: {
-              900: '#152550',
+              900: '#14275F',
               800: '#1B2A6B',
-              700: '#243888',
+              700: '#1F5FA8',
             },
             royal: {
-              600: '#2F6BFF',
+              600: '#1F5FA8',
               500: '#3B6FE0',
-              100: '#E8F0FE',
-              50: '#F4F7FD',
+              100: '#DCE3FA',
+              50: '#F2F6FC',
             },
-            canvas: '#F8F8F8',
-            borderLight: '#D8DEEC',
-            borderSubtle: '#E4E4E4',
+            canvas: '#F7F9FC',
+            borderLight: '#D8DEE8',
+            borderSubtle: '#E3E9F2',
             semGreen: {
-              text: '#2FA36A',
-              bg: '#DDF3E7',
+              text: '#1F6E43',
+              bg: '#E6F4EC',
             },
             semAmber: {
-              text: '#D9822B',
-              bg: '#FFF0D9',
+              text: '#C46A10',
+              bg: '#FFF1E0',
             },
             semRed: {
-              text: '#C44848',
-              bg: '#FCE7E5',
+              text: '#B42318',
+              bg: '#FDECEC',
             },
             semPurple: {
-              text: '#7400FE',
-              bg: '#F6ECFF',
+              text: '#8A3FA0',
+              bg: '#F4ECFA',
             },
           },
           boxShadow: {
-            card: '0 1px 3px rgba(21, 37, 80, 0.06), 0 1px 2px rgba(21, 37, 80, 0.04)',
-            elevated: '0 10px 25px -5px rgba(21, 37, 80, 0.12), 0 8px 10px -6px rgba(21, 37, 80, 0.06)',
+            card: '0 1px 3px rgba(20, 39, 95, 0.06), 0 1px 2px rgba(20, 39, 95, 0.04)',
+            elevated: '0 10px 25px -5px rgba(20, 39, 95, 0.12), 0 8px 10px -6px rgba(20, 39, 95, 0.06)',
           }
         }
       }
@@ -65,8 +65,8 @@
   <style>
     body {
       font-family: 'Open Sans', sans-serif;
-      background-color: #F8F8F8;
-      color: #152550;
+      background-color: #F7F9FC;
+      color: #16213A;
       -webkit-font-smoothing: antialiased;
     }
     h1, h2, h3, h4, .font-display {
@@ -198,7 +198,7 @@
 
     function renderDirectionBadge(direction) {
       if (direction === 'CASHIN') {
-        return `<span title="Entrada (Recebimento)" class="inline-flex items-center gap-1 text-[11px] font-semibold text-teal-700">↙ Recebimento</span>`;
+        return `<span title="Entrada (Recebimento)" class="inline-flex items-center gap-1 text-[11px] font-semibold text-royal-600">↙ Recebimento</span>`;
       }
       return `<span title="Saída (Desembolso)" class="inline-flex items-center gap-1 text-[11px] font-semibold text-navy-800">↗ Desembolso</span>`;
     }
@@ -832,13 +832,15 @@
        6. SHELL PRINCIPAL (SIDEBAR + TOPBAR)
        ========================================================================= */
     function renderShell(state) {
-      const filteredObls = filterByGlobal(state.obligations, state);
-      const filteredPlans = filterPlansByGlobal(state.plans, state, filteredObls);
-      const filteredReserve = filterReserveByGlobal(state.reserveEntries, state);
+      const isDashboard = state.activeRoute === 'dashboard';
+      const shellFilterState = isDashboard ? Object.assign({}, state, { directionFilter: 'ALL', searchQuery: '' }) : state;
+      const filteredObls = filterByGlobal(state.obligations, shellFilterState);
+      const filteredPlans = filterPlansByGlobal(state.plans, shellFilterState, filteredObls);
+      const filteredReserve = filterReserveByGlobal(state.reserveEntries, shellFilterState);
       const pendingReadbacks = filteredObls.filter(o => o.readback && o.readback.state === 'PENDING').length;
       const delayedCount = filteredObls.filter(o => o.delay && o.delay.isDelayed).length;
       const unidentifiedCount = filteredReserve.filter(r => r.status === 'UNIDENTIFIED').length;
-      const hasGlobalFilters = state.segmentFilter !== 'Todos' || (state.directionFilter && state.directionFilter !== 'ALL') || Boolean((state.searchQuery || '').trim());
+      const hasGlobalFilters = !isDashboard && (state.segmentFilter !== 'Todos' || (state.directionFilter && state.directionFilter !== 'ALL') || Boolean((state.searchQuery || '').trim()));
 
       const filteredSandbox = filterSandboxProfiles(state.sandboxProfiles || [], state);
       const sandboxProductCount = new Set(filteredSandbox.map(p => p.productId)).size;
@@ -868,8 +870,8 @@
                   <svg class="w-4 h-4 text-white" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13 2L3 14h7l-1 8 10-12h-7l1-8z"/></svg>
                 </div>
                 <div>
-                  <div class="font-display font-bold text-base tracking-tight leading-none">HLIQ</div>
-                  <p class="text-[11px] text-blue-200/70 mt-0.5">Hub de Liquidações</p>
+                  <div class="font-display font-bold text-base tracking-tight leading-none">HLIQ Platform</div>
+                  <p class="text-[11px] text-blue-200/75 mt-0.5">Hub de Liquidações</p>
                 </div>
               </div>
               <button onclick="closeMobileMenu()" aria-label="Fechar menu" class="lg:hidden p-1.5 rounded-lg text-blue-200 hover:text-white hover:bg-white/10 cursor-pointer">
@@ -907,7 +909,7 @@
         <!-- Main Column -->
         <div class="flex-1 min-w-0 w-full flex flex-col">
           <!-- Topbar responsiva -->
-          <header class="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-borderLight px-3.5 sm:px-6 py-2.5 sm:py-3 space-y-2.5 lg:space-y-0">
+          <header class="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-borderLight px-4 sm:px-6 py-3.5 sm:py-4 min-h-[64px] flex flex-col justify-center gap-3 lg:gap-0">
             <!-- Barra mobile com botão de menu + marca -->
             <div class="flex items-center justify-between gap-2 lg:hidden">
               <div class="flex items-center gap-2.5 min-w-0">
@@ -919,57 +921,59 @@
                     <svg class="w-4 h-4 text-white" fill="none" stroke="currentColor" stroke-width="2.3" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13 2L3 14h7l-1 8 10-12h-7l1-8z"/></svg>
                   </div>
                   <div class="min-w-0">
-                    <div class="font-display font-bold text-sm text-navy-900 leading-tight truncate">HLIQ</div>
-                    <div class="text-[10px] text-slate-500 leading-tight truncate">${navItems.find(n => n.id === state.activeRoute)?.label || 'Hub de Liquidações'}</div>
+                    <div class="font-display font-bold text-sm text-navy-900 leading-tight truncate">HLIQ Platform</div>
+                    <div class="text-[10px] text-slate-500 leading-tight truncate">Hub de Liquidações</div>
                   </div>
                 </div>
               </div>
               ${pendingReadbacks > 0 ? `<button onclick="navigate('fluxo')" class="px-2.5 py-1 rounded-full bg-semAmber-bg text-semAmber-text text-[10px] font-bold shrink-0 cursor-pointer">${pendingReadbacks} Readback</button>` : ''}
             </div>
 
-            <!-- Filtros + Busca (quebra suave no mobile sem overflow horizontal) -->
-            <div class="flex flex-wrap items-center gap-2 sm:gap-3 w-full">
+            <!-- Filtros + Busca (na Visão Executiva exibe apenas o filtro de segmento Todos / Atacado / Varejo) -->
+            <div class="flex flex-wrap items-center gap-2.5 sm:gap-3 w-full">
               <!-- Segment filter -->
-              <div class="inline-flex rounded-xl bg-canvas p-0.5 sm:p-1 border border-borderLight shrink-0">
+              <div class="inline-flex rounded-xl bg-canvas p-1 border border-borderLight shrink-0">
                 ${['Todos', 'Atacado', 'Varejo'].map(seg => `
-                  <button onclick="setGlobalFilter({ segmentFilter: '${seg}' })" class="px-2.5 sm:px-3 py-1 rounded-lg text-[11px] sm:text-xs font-semibold transition cursor-pointer ${state.segmentFilter === seg ? 'bg-navy-900 text-white shadow-xs' : 'text-slate-600 hover:text-navy-900'}">${seg}</button>
+                  <button onclick="setGlobalFilter({ segmentFilter: '${seg}' })" class="px-3.5 sm:px-4 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${state.segmentFilter === seg ? 'bg-navy-900 text-white shadow-xs' : 'text-slate-600 hover:text-navy-900'}">${seg}</button>
                 `).join('')}
               </div>
 
-              <!-- Direction filter: Desembolsos vs Recebimentos -->
-              <div class="inline-flex rounded-xl bg-canvas p-0.5 sm:p-1 border border-borderLight shrink-0 max-w-full overflow-x-auto">
-                ${[
-                  { id: 'ALL', label: 'Todos Fluxos', short: 'Todos' },
-                  { id: 'CASHOUT', label: '↗ Desembolsos', short: '↗ Desemb.' },
-                  { id: 'CASHIN', label: '↙ Recebimentos', short: '↙ Receb.' },
-                ].map(dir => {
-                  const active = (state.directionFilter || 'ALL') === dir.id;
-                  const activeCls = dir.id === 'CASHIN'
-                    ? 'bg-teal-600 text-white shadow-xs'
-                    : dir.id === 'CASHOUT'
-                      ? 'bg-navy-800 text-white shadow-xs'
-                      : 'bg-navy-900 text-white shadow-xs';
-                  return `<button onclick="setGlobalFilter({ directionFilter: '${dir.id}' })" class="px-2 sm:px-3 py-1 rounded-lg text-[11px] sm:text-xs font-semibold transition cursor-pointer whitespace-nowrap ${active ? activeCls : 'text-slate-600 hover:text-navy-900'}"><span class="hidden sm:inline">${dir.label}</span><span class="sm:hidden">${dir.short}</span></button>`;
-                }).join('')}
-              </div>
+              ${!isDashboard ? `
+                <!-- Direction filter: Desembolsos vs Recebimentos -->
+                <div class="inline-flex rounded-xl bg-canvas p-1 border border-borderLight shrink-0 max-w-full overflow-x-auto">
+                  ${[
+                    { id: 'ALL', label: 'Todos Fluxos', short: 'Todos' },
+                    { id: 'CASHOUT', label: '↗ Desembolsos', short: '↗ Desemb.' },
+                    { id: 'CASHIN', label: '↙ Recebimentos', short: '↙ Receb.' },
+                  ].map(dir => {
+                    const active = (state.directionFilter || 'ALL') === dir.id;
+                    const activeCls = dir.id === 'CASHIN'
+                      ? 'bg-royal-600 text-white shadow-xs'
+                      : dir.id === 'CASHOUT'
+                        ? 'bg-navy-800 text-white shadow-xs'
+                        : 'bg-navy-900 text-white shadow-xs';
+                    return `<button onclick="setGlobalFilter({ directionFilter: '${dir.id}' })" class="px-2.5 sm:px-3.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap ${active ? activeCls : 'text-slate-600 hover:text-navy-900'}"><span class="hidden sm:inline">${dir.label}</span><span class="sm:hidden">${dir.short}</span></button>`;
+                  }).join('')}
+                </div>
 
-              <!-- Search -->
-              <div class="relative w-full sm:flex-1 sm:min-w-[200px] sm:max-w-md">
-                <input
-                  id="global-search"
-                  type="text"
-                  value="${escapeHtml(state.searchQuery)}"
-                  oninput="handleGlobalSearch(this.value)"
-                  placeholder="Buscar obrigação, plano, produto, contrato..."
-                  class="w-full pl-9 pr-3 py-1.5 rounded-xl border border-borderLight bg-canvas text-xs text-navy-900 placeholder:text-slate-400 focus:outline-none focus:border-royal-600 focus:bg-white"
-                />
-                <svg class="w-4 h-4 text-slate-400 absolute left-3 top-2" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
-              </div>
+                <!-- Search -->
+                <div class="relative w-full sm:flex-1 sm:min-w-[200px] sm:max-w-md">
+                  <input
+                    id="global-search"
+                    type="text"
+                    value="${escapeHtml(state.searchQuery)}"
+                    oninput="handleGlobalSearch(this.value)"
+                    placeholder="Buscar obrigação, plano, produto, contrato..."
+                    class="w-full pl-9 pr-3 py-2 rounded-xl border border-borderLight bg-canvas text-xs text-navy-900 placeholder:text-slate-400 focus:outline-none focus:border-royal-600 focus:bg-white"
+                  />
+                  <svg class="w-4 h-4 text-slate-400 absolute left-3 top-2.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+                </div>
 
-              ${hasGlobalFilters ? `
-                <button onclick="clearGlobalFilters()" class="px-2.5 py-1.5 rounded-xl border border-borderLight bg-white hover:bg-semRed-bg hover:text-semRed-text hover:border-semRed-text/30 text-[11px] font-semibold text-slate-600 transition cursor-pointer shrink-0">
-                  ✕ Limpar filtros
-                </button>
+                ${hasGlobalFilters ? `
+                  <button onclick="clearGlobalFilters()" class="px-3 py-2 rounded-xl border border-borderLight bg-white hover:bg-semRed-bg hover:text-semRed-text hover:border-semRed-text/30 text-[11px] font-semibold text-slate-600 transition cursor-pointer shrink-0">
+                    ✕ Limpar filtros
+                  </button>
+                ` : ''}
               ` : ''}
             </div>
           </header>
@@ -991,10 +995,10 @@
        7. VIEW 1 — VISÃO EXECUTIVA (+ GRÁFICOS RELACIONAIS)
        ========================================================================= */
     const HEALTH_BUCKETS = [
-      { id: 'settled', label: 'Liquidadas', short: 'Liquidadas', color: '#2FA36A', bgClass: 'bg-semGreen-text', pillClass: 'bg-semGreen-bg text-semGreen-text' },
-      { id: 'active', label: 'Em Andamento', short: 'Em Andamento', color: '#2F6BFF', bgClass: 'bg-royal-600', pillClass: 'bg-royal-100 text-royal-600' },
-      { id: 'attention', label: 'Aguardando / Retentativa', short: 'Aguardando / Retry', color: '#D9822B', bgClass: 'bg-semAmber-text', pillClass: 'bg-semAmber-bg text-semAmber-text' },
-      { id: 'blocked', label: 'Bloqueadas / Não Liq.', short: 'Bloqueadas / Falha', color: '#C44848', bgClass: 'bg-semRed-text', pillClass: 'bg-semRed-bg text-semRed-text' },
+      { id: 'settled', label: 'Liquidadas', short: 'Liquidadas', color: '#1F6E43', bgClass: 'bg-semGreen-text', pillClass: 'bg-semGreen-bg text-semGreen-text' },
+      { id: 'active', label: 'Em Andamento', short: 'Em Andamento', color: '#1F5FA8', bgClass: 'bg-royal-600', pillClass: 'bg-royal-100 text-royal-600' },
+      { id: 'attention', label: 'Aguardando / Retentativa', short: 'Aguardando / Retry', color: '#C46A10', bgClass: 'bg-semAmber-text', pillClass: 'bg-semAmber-bg text-semAmber-text' },
+      { id: 'blocked', label: 'Bloqueadas / Não Liq.', short: 'Bloqueadas / Falha', color: '#B42318', bgClass: 'bg-semRed-text', pillClass: 'bg-semRed-bg text-semRed-text' },
     ];
 
     function classifyObligationHealth(o) {
@@ -1011,10 +1015,144 @@
       return formatBRL(n);
     }
 
+    function formatAxisBRL(v) {
+      const n = Number(v) || 0;
+      if (n === 0) return 'R$ 0';
+      if (n >= 1e6) return 'R$ ' + (n / 1e6).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + 'M';
+      if (n >= 1e3) return 'R$ ' + (n / 1e3).toLocaleString('pt-BR', { maximumFractionDigits: 0 }) + ' mil';
+      return formatBRL(n);
+    }
+
     const DIRECTION_BUCKETS = [
       { id: 'CASHOUT', label: 'Desembolso (Saída)', short: '↗ Desembolso', color: '#1B2A6B', bgClass: 'bg-navy-800' },
-      { id: 'CASHIN', label: 'Recebimento (Entrada)', short: '↙ Recebimento', color: '#0D9488', bgClass: 'bg-teal-600' },
+      { id: 'CASHIN', label: 'Recebimento (Entrada)', short: '↙ Recebimento', color: '#3B6FE0', bgClass: 'bg-royal-500' },
     ];
+
+    // Projeção futura de agendamentos por horizonte (D+2 a D+365) segmentada por Atacado e Varejo
+    // D+1 é alimentado dinamicamente em tempo real pelo resumo de obrigações agendadas para amanhã
+    const FUTURE_SCHEDULE_HORIZONS = [
+      { key: 'D+2',   dateLabel: '16/01', atacado: { out: 14200000, in:  9600000 }, varejo: { out: 3100000, in: 2450000 } },
+      { key: 'D+3',   dateLabel: '17/01', atacado: { out: 11800000, in: 12400000 }, varejo: { out: 2850000, in: 3150000 } },
+      { key: 'D+5',   dateLabel: '19/01', atacado: { out: 16500000, in: 14100000 }, varejo: { out: 4200000, in: 3800000 } },
+      { key: 'D+7',   dateLabel: '21/01', atacado: { out: 19200000, in: 15800000 }, varejo: { out: 5100000, in: 4600000 } },
+      { key: 'D+15',  dateLabel: '29/01', atacado: { out: 24800000, in: 21400000 }, varejo: { out: 6900000, in: 6100000 } },
+      { key: 'D+30',  dateLabel: '13/02', atacado: { out: 28500000, in: 25200000 }, varejo: { out: 8400000, in: 7600000 } },
+      { key: 'D+90',  dateLabel: '14/04', atacado: { out: 22100000, in: 19800000 }, varejo: { out: 6200000, in: 5700000 } },
+      { key: 'D+180', dateLabel: '13/07', atacado: { out: 18400000, in: 16900000 }, varejo: { out: 5400000, in: 4900000 } },
+      { key: 'D+365', dateLabel: '14/01/27', atacado: { out: 15600000, in: 14200000 }, varejo: { out: 4600000, in: 4100000 } },
+    ];
+
+    function renderScheduledHorizonChart(segmentFilter, summary) {
+      const points = [
+        {
+          key: 'D+1',
+          dateLabel: '15/01',
+          out: summary.outPrevistoAmanha,
+          in: summary.inPrevistoAmanha,
+        },
+        ...FUTURE_SCHEDULE_HORIZONS.map(h => {
+          if (segmentFilter === 'Atacado') return { key: h.key, dateLabel: h.dateLabel, out: h.atacado.out, in: h.atacado.in };
+          if (segmentFilter === 'Varejo') return { key: h.key, dateLabel: h.dateLabel, out: h.varejo.out, in: h.varejo.in };
+          return {
+            key: h.key,
+            dateLabel: h.dateLabel,
+            out: h.atacado.out + h.varejo.out,
+            in: h.atacado.in + h.varejo.in,
+          };
+        }),
+      ];
+
+      const rawMax = Math.max(...points.map(p => Math.max(p.out, p.in)), 100000);
+      const rawStep = rawMax / 4;
+      const mag = Math.pow(10, Math.floor(Math.log10(rawStep)));
+      const norm = rawStep / mag;
+      const niceNorm = norm <= 1 ? 1 : norm <= 2 ? 2 : norm <= 2.5 ? 2.5 : norm <= 5 ? 5 : 10;
+      const tickStep = niceNorm * mag;
+      const yMax = tickStep * 4;
+      const ticks = [0, tickStep, tickStep * 2, tickStep * 3, yMax];
+
+      const W = 860;
+      const H = 268;
+      const padL = 74;
+      const padR = 18;
+      const padT = 18;
+      const padB = 42;
+      const plotW = W - padL - padR;
+      const plotH = H - padT - padB;
+      const baseY = padT + plotH;
+      const slotW = plotW / points.length;
+      const barW = Math.min(20, Math.floor(slotW * 0.30));
+      const pairGap = 4;
+
+      function topRoundedBarPath(x, y, w, h) {
+        if (h <= 0.5) return '';
+        const r = Math.min(4, w / 2, h);
+        return `M ${x.toFixed(1)},${(y + r).toFixed(1)} Q ${x.toFixed(1)},${y.toFixed(1)} ${(x + r).toFixed(1)},${y.toFixed(1)} L ${(x + w - r).toFixed(1)},${y.toFixed(1)} Q ${(x + w).toFixed(1)},${y.toFixed(1)} ${(x + w).toFixed(1)},${(y + r).toFixed(1)} L ${(x + w).toFixed(1)},${baseY.toFixed(1)} L ${x.toFixed(1)},${baseY.toFixed(1)} Z`;
+      }
+
+      const gridLines = ticks.map(tv => {
+        const y = baseY - (tv / yMax) * plotH;
+        return `
+          <line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="${tv === 0 ? '#D8DEE8' : '#E3E9F2'}" stroke-width="${tv === 0 ? 1.2 : 1}" ${tv === 0 ? '' : 'stroke-dasharray="3 3"'} />
+          <text x="${padL - 10}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" fill="#5A6478" font-size="10.5" font-family="Inter, sans-serif">${escapeHtml(formatAxisBRL(tv))}</text>
+        `;
+      }).join('');
+
+      const barsMarkup = points.map((p, idx) => {
+        const cx = padL + slotW * idx + slotW / 2;
+        const outX = cx - barW - pairGap / 2;
+        const inX = cx + pairGap / 2;
+        const outH = Math.max(p.out > 0 ? 3 : 0, (p.out / yMax) * plotH);
+        const inH = Math.max(p.in > 0 ? 3 : 0, (p.in / yMax) * plotH);
+        const outY = baseY - outH;
+        const inY = baseY - inH;
+
+        return `
+          <g>
+            ${outH > 0 ? `
+              <path d="${topRoundedBarPath(outX, outY, barW, outH)}" fill="#1B2A6B" class="hover:opacity-80 transition-opacity cursor-pointer">
+                <title>${p.key} (${p.dateLabel}) · Desembolso previsto: ${formatBRL(p.out)}</title>
+              </path>
+            ` : ''}
+            ${inH > 0 ? `
+              <path d="${topRoundedBarPath(inX, inY, barW, inH)}" fill="#3B6FE0" class="hover:opacity-80 transition-opacity cursor-pointer">
+                <title>${p.key} (${p.dateLabel}) · Recebimento previsto: ${formatBRL(p.in)}</title>
+              </path>
+            ` : ''}
+            <text x="${cx.toFixed(1)}" y="${baseY + 18}" text-anchor="middle" fill="#16213A" font-size="11" font-weight="600" font-family="Inter, sans-serif">${p.key}</text>
+            <text x="${cx.toFixed(1)}" y="${baseY + 32}" text-anchor="middle" fill="#7A8599" font-size="9.5" font-family="Inter, sans-serif">${p.dateLabel}</text>
+          </g>
+        `;
+      }).join('');
+
+      return `
+        <div class="bg-white rounded-xl border border-borderLight p-5 space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 class="font-display font-bold text-sm sm:text-base text-navy-900">Agenda de Liquidações Futuras (D+1 a D+365)</h3>
+              <p class="text-[11px] text-slate-500 mt-0.5">Valores monetários previstos de desembolso e recebimento por horizonte de vencimento</p>
+            </div>
+            <div class="flex flex-wrap items-center gap-4 text-[11px] text-slate-600 font-medium">
+              <span class="inline-flex items-center gap-1.5">
+                <span class="w-2.5 h-2.5 rounded-sm bg-navy-800"></span>
+                <span>↗ Desembolso</span>
+              </span>
+              <span class="inline-flex items-center gap-1.5">
+                <span class="w-2.5 h-2.5 rounded-sm bg-royal-500"></span>
+                <span>↙ Recebimento</span>
+              </span>
+            </div>
+          </div>
+
+          <div class="overflow-x-auto -mx-2 px-2">
+            <svg viewBox="0 0 ${W} ${H}" class="w-full min-w-[600px] h-auto" role="img" aria-label="Gráfico de barras de desembolsos e recebimentos previstos de D+1 até D+365">
+              ${gridLines}
+              ${barsMarkup}
+            </svg>
+          </div>
+        </div>
+      `;
+    }
 
     function renderPlanObligationsChart(plans, obls, metric) {
       // Usa o mesmo universo ativo (não canceladas) dos cards de Visão Executiva e Conciliação
@@ -1096,8 +1234,8 @@
                     <span>${r.segment} · ${sharePct}%</span>
                     ${r.totalCount > 0 ? `
                       <span class="text-slate-300">·</span>
-                      <span class="text-navy-800/80 font-medium">↗ ${r.dirCounts.CASHOUT} (${formatCompactBRL(r.dirVols.CASHOUT)})</span>
-                      <span class="text-teal-700 font-medium">↙ ${r.dirCounts.CASHIN} (${formatCompactBRL(r.dirVols.CASHIN)})</span>
+                      <span class="text-navy-800/85 font-medium">↗ ${r.dirCounts.CASHOUT} (${formatCompactBRL(r.dirVols.CASHOUT)})</span>
+                      <span class="text-royal-600 font-medium">↙ ${r.dirCounts.CASHIN} (${formatCompactBRL(r.dirVols.CASHIN)})</span>
                     ` : ''}
                   </div>
                   ${r.totalCount > 0 ? `<span class="text-semGreen-text font-medium">${r.settledCount} liquidada(s)</span>` : ''}
@@ -1109,7 +1247,7 @@
       `;
     }
 
-    function renderConciliationPieCard({ title, previsto, liquidado, emAberto, agendadasCount, liquidadasCount, emAbertoCount, previstoAmanha, amanhaCount, settledColor, openColor, openTextClass }) {
+    function renderConciliationPieCard({ title, previsto, liquidado, emAberto, previstoAmanha, settledColor, openColor, openTextClass }) {
       const hasData = previsto > 0;
       const settledRatio = hasData ? Math.max(0, Math.min(1, liquidado / previsto)) : 0;
       const openRatio = hasData ? Math.max(0, 1 - settledRatio) : 0;
@@ -1126,7 +1264,7 @@
       return `
         <div class="bg-white rounded-xl border border-borderLight p-5 flex flex-col justify-between gap-4">
           <div class="flex flex-wrap items-center justify-between gap-2">
-            <h2 class="font-display font-bold text-sm sm:text-base text-navy-900">${escapeHtml(title)}</h2>
+            <h3 class="font-display font-bold text-sm sm:text-base text-navy-900">${escapeHtml(title)}</h3>
             <span class="px-2 py-0.5 rounded-md bg-canvas border border-borderSubtle text-[10px] font-semibold text-slate-500 tabular-nums">Hoje · 14/01</span>
           </div>
 
@@ -1134,19 +1272,19 @@
             <!-- Gráfico de Pizza / Donut SVG -->
             <div class="relative w-36 h-36 shrink-0">
               <svg viewBox="0 0 160 160" class="w-full h-full -rotate-90" role="img" aria-label="${escapeHtml(title)}: ${settledPctStr}% liquidado">
-                <circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="#EEF2F9" stroke-width="24" />
+                <circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="#E3E9F2" stroke-width="24" />
                 ${hasData && openRatio > 0 ? `
                   <circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${openColor}" stroke-width="24"
                     stroke-dasharray="${openDash.toFixed(2)} ${circ.toFixed(2)}"
                     stroke-dashoffset="${(-settledDash).toFixed(2)}">
-                    <title>Em aberto: ${formatBRL(emAberto)} (${emAbertoCount} obr. · ${openPctStr}%)</title>
+                    <title>Em aberto: ${formatBRL(emAberto)} (${openPctStr}%)</title>
                   </circle>
                 ` : ''}
                 ${hasData && settledRatio > 0 ? `
                   <circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${settledColor}" stroke-width="24"
                     stroke-dasharray="${settledDash.toFixed(2)} ${circ.toFixed(2)}"
                     stroke-dashoffset="0">
-                    <title>Liquidado: ${formatBRL(liquidado)} (${liquidadasCount} obr. · ${settledPctStr}%)</title>
+                    <title>Liquidado: ${formatBRL(liquidado)} (${settledPctStr}%)</title>
                   </circle>
                 ` : ''}
               </svg>
@@ -1156,17 +1294,17 @@
               </div>
             </div>
 
-            <!-- Detalhamento alinhado à Conciliação -->
+            <!-- Detalhamento limpo (apenas labels e valores) -->
             <div class="w-full flex-1 space-y-2.5 text-xs min-w-0">
               <div class="flex items-baseline justify-between gap-2 pb-2 border-b border-borderSubtle">
-                <span class="text-slate-500">Previsto (${agendadasCount} agendadas)</span>
+                <span class="text-slate-500">Previsto</span>
                 <span class="font-display font-bold text-sm text-navy-900 tabular-nums">${formatBRL(previsto)}</span>
               </div>
 
               <div class="flex items-center justify-between gap-2">
                 <span class="inline-flex items-center gap-2 text-slate-600 min-w-0">
                   <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${settledColor}"></span>
-                  <span class="truncate">Liquidado (${liquidadasCount} · ${settledPctStr}%)</span>
+                  <span class="truncate">Liquidado</span>
                 </span>
                 <span class="font-display font-bold text-sm text-semGreen-text tabular-nums shrink-0">${formatBRL(liquidado)}</span>
               </div>
@@ -1174,13 +1312,13 @@
               <div class="flex items-center justify-between gap-2">
                 <span class="inline-flex items-center gap-2 text-slate-600 min-w-0">
                   <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${openColor}"></span>
-                  <span class="truncate">Em aberto (${emAbertoCount} · ${openPctStr}%)</span>
+                  <span class="truncate">Em aberto</span>
                 </span>
                 <span class="font-display font-bold text-sm ${openTextClass} tabular-nums shrink-0">${formatBRL(emAberto)}</span>
               </div>
 
               <div class="pt-2 border-t border-borderSubtle flex items-baseline justify-between gap-2 text-[11px]">
-                <span class="text-slate-500">Previsto amanhã (15/01 · ${amanhaCount})</span>
+                <span class="text-slate-500">Previsto amanhã</span>
                 <span class="font-semibold text-navy-900 tabular-nums">${formatBRL(previstoAmanha)}</span>
               </div>
             </div>
@@ -1190,10 +1328,11 @@
     }
 
     function renderDashboardView(state) {
-      const obls = filterByGlobal(state.obligations, state);
+      // Na Visão Executiva todos os fluxos são exibidos por padrão (sem filtro de direção nem busca)
+      const dashState = Object.assign({}, state, { directionFilter: 'ALL', searchQuery: '' });
+      const obls = filterByGlobal(state.obligations, dashState);
       const activeObls = obls.filter(o => o.status !== 'CANCELLED');
-      const segPlans = filterPlansByGlobal(state.plans, state, obls);
-      const uniqueProdCount = new Set(segPlans.map(p => p.identification.owner.productId)).size;
+      const segPlans = filterPlansByGlobal(state.plans, dashState, obls);
       const summary = computeDirectionSummary(obls);
       const pendingRb = obls.filter(o => o.readback?.state === 'PENDING');
       const blockedRb = obls.filter(o => o.readback?.state === 'NOT_SETTLED');
@@ -1212,153 +1351,152 @@
         };
       });
 
-      const dirLabel = state.directionFilter === 'CASHOUT'
-        ? 'Desembolsos'
-        : state.directionFilter === 'CASHIN'
-          ? 'Recebimentos'
-          : 'Desembolsos & Recebimentos';
-
       return `
-        <div class="space-y-6">
-          <div>
-            <h1 class="font-display font-bold text-xl sm:text-2xl text-navy-900">Visão Executiva</h1>
-            <p class="text-xs text-slate-500 mt-0.5">${dirLabel} · ${state.segmentFilter} · ${uniqueProdCount} produtos · ${segPlans.length} planos ativos</p>
-          </div>
-
-          <!-- 4 KPI Cards -->
-          <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-            <div onclick="setGlobalFilter({ directionFilter: store.getState().directionFilter === 'CASHOUT' ? 'ALL' : 'CASHOUT' })" class="bg-white rounded-xl border ${state.directionFilter === 'CASHOUT' ? 'border-navy-800 ring-1 ring-navy-800/20' : 'border-borderLight hover:border-navy-800/40'} p-4 transition cursor-pointer flex flex-col justify-between">
-              <div>
-                <div class="flex items-center justify-between gap-2">
-                  <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Desembolsos</span>
-                  ${state.directionFilter === 'CASHOUT' ? '<span class="text-[10px] font-semibold text-navy-800">Filtrado</span>' : '<span class="text-[10px] font-semibold text-semGreen-text">Liquidado</span>'}
-                </div>
-                <div class="font-display font-bold text-xl xl:text-2xl text-navy-900 tabular-nums mt-1.5 truncate" title="${formatBRL(summary.outLiquidado)}">${formatBRL(summary.outLiquidado)}</div>
-              </div>
-              <div class="mt-2.5 pt-2 border-t border-borderSubtle space-y-1 text-xs">
-                <div class="flex items-baseline justify-between gap-2">
-                  <span class="text-slate-500">Previsto no dia</span>
-                  <span class="font-semibold text-navy-900 tabular-nums truncate" title="${formatBRL(summary.outPrevisto)}">${formatBRL(summary.outPrevisto)}</span>
-                </div>
-                <div class="text-[11px] text-slate-500 tabular-nums">
-                  <strong class="font-semibold text-navy-900">${summary.outAgendadasCount}</strong> agendadas · <strong class="font-semibold text-semGreen-text">${summary.outLiquidadasCount}</strong> liquidadas
-                </div>
-              </div>
+        <div class="space-y-8">
+          <!-- SESSÃO 1: VISÃO EXECUTIVA -->
+          <section class="space-y-4">
+            <div>
+              <h1 class="font-display font-bold text-xl sm:text-2xl text-navy-900">Visão Executiva</h1>
             </div>
 
-            <div onclick="setGlobalFilter({ directionFilter: store.getState().directionFilter === 'CASHIN' ? 'ALL' : 'CASHIN' })" class="bg-white rounded-xl border ${state.directionFilter === 'CASHIN' ? 'border-teal-600 ring-1 ring-teal-600/20' : 'border-borderLight hover:border-teal-600/40'} p-4 transition cursor-pointer flex flex-col justify-between">
-              <div>
-                <div class="flex items-center justify-between gap-2">
-                  <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Recebimentos</span>
-                  ${state.directionFilter === 'CASHIN' ? '<span class="text-[10px] font-semibold text-teal-700">Filtrado</span>' : '<span class="text-[10px] font-semibold text-teal-700">Liquidado</span>'}
-                </div>
-                <div class="font-display font-bold text-xl xl:text-2xl text-teal-700 tabular-nums mt-1.5 truncate" title="${formatBRL(summary.inLiquidado)}">${formatBRL(summary.inLiquidado)}</div>
-              </div>
-              <div class="mt-2.5 pt-2 border-t border-borderSubtle space-y-1 text-xs">
-                <div class="flex items-baseline justify-between gap-2">
-                  <span class="text-slate-500">Previsto no dia</span>
-                  <span class="font-semibold text-navy-900 tabular-nums truncate" title="${formatBRL(summary.inPrevisto)}">${formatBRL(summary.inPrevisto)}</span>
-                </div>
-                <div class="text-[11px] text-slate-500 tabular-nums">
-                  <strong class="font-semibold text-navy-900">${summary.inAgendadasCount}</strong> agendadas · <strong class="font-semibold text-teal-700">${summary.inLiquidadasCount}</strong> liquidadas
-                </div>
-              </div>
-            </div>
-
-            <div onclick="store.update(s => { s.activeRoute='fluxo'; s.selectedOwner='ALL'; s.readbackFilter='PENDING'; }); window.location.hash='#/fluxo';" class="bg-white rounded-xl border border-borderLight p-4 hover:border-semAmber-text/50 transition cursor-pointer">
-              <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Readback Pendente</div>
-              <div class="font-display font-bold text-2xl text-semAmber-text tabular-nums mt-1.5">${pendingRb.length}</div>
-              <div class="text-xs text-slate-500 mt-1">Aguardando retorno do produto →</div>
-            </div>
-
-            <div onclick="openEsteiraWithDelayedOwners()" class="bg-white rounded-xl border border-borderLight p-4 hover:border-semRed-text/50 transition cursor-pointer">
-              <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Atrasos e Falhas</div>
-              <div class="font-display font-bold text-2xl text-semRed-text tabular-nums mt-1.5">${delayed.length}</div>
-              <div class="text-xs text-slate-500 mt-1">${blockedRb.length} bloqueada(s) no readback</div>
-            </div>
-          </div>
-
-          <!-- Gráficos de Pizza: Previsto vs. Liquidado (Desembolsos & Recebimentos) -->
-          <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            ${renderConciliationPieCard({
-              title: 'Desembolsos · Previsto vs. Liquidado',
-              previsto: summary.outPrevisto,
-              liquidado: summary.outLiquidado,
-              emAberto: summary.outEmAberto,
-              agendadasCount: summary.outAgendadasCount,
-              liquidadasCount: summary.outLiquidadasCount,
-              emAbertoCount: summary.outEmAbertoCount,
-              previstoAmanha: summary.outPrevistoAmanha,
-              amanhaCount: summary.outAmanhaCount,
-              settledColor: '#1E7A50',
-              openColor: '#D9822B',
-              openTextClass: 'text-semAmber-text',
-            })}
-            ${renderConciliationPieCard({
-              title: 'Recebimentos · Previsto vs. Liquidado',
-              previsto: summary.inPrevisto,
-              liquidado: summary.inLiquidado,
-              emAberto: summary.inEmAberto,
-              agendadasCount: summary.inAgendadasCount,
-              liquidadasCount: summary.inLiquidadasCount,
-              emAbertoCount: summary.inEmAbertoCount,
-              previstoAmanha: summary.inPrevistoAmanha,
-              amanhaCount: summary.inAmanhaCount,
-              settledColor: '#1E7A50',
-              openColor: '#D9822B',
-              openTextClass: 'text-semAmber-text',
-            })}
-          </div>
-
-          <!-- Esteira Operacional (4 Fases) -->
-          <section class="bg-white rounded-xl border border-borderLight p-5">
-            <div class="flex flex-wrap items-baseline justify-between gap-2 mb-4">
-              <h2 class="font-display font-bold text-base text-navy-900">Esteira de Liquidação</h2>
-              <span class="text-[11px] text-slate-500 tabular-nums">${summary.totalAtivasCount} obrigações ativas (${summary.totalHojeCount} hoje · ${summary.totalAmanhaCount} amanhã) · <strong class="text-navy-900">${formatBRL(summary.totalPrevistoGeral)}</strong></span>
-            </div>
-            <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
-              ${phaseStats.map(p => `
-                <div onclick="store.update(s => { s.activeRoute='esteira'; s.esteiraPreset='all'; s.esteiraOwnerFilters=[]; s.esteiraSchemeFilter='ALL'; }); window.location.hash='#/esteira';" class="rounded-xl border border-borderLight bg-canvas/50 hover:bg-royal-50/40 hover:border-royal-600/35 p-4 transition cursor-pointer">
+            <!-- 4 KPI Cards -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+              <div class="bg-white rounded-xl border border-borderLight p-4 flex flex-col justify-between">
+                <div>
                   <div class="flex items-center justify-between gap-2">
-                    <span class="font-display font-bold text-sm text-navy-900">${p.label}</span>
-                    <span class="text-xs font-bold text-navy-900 tabular-nums">${p.count}</span>
+                    <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Desembolsos</span>
+                    <span class="text-[10px] font-semibold text-semGreen-text">Liquidado</span>
                   </div>
-                  <div class="font-display font-bold text-lg text-navy-900 tabular-nums mt-2 truncate" title="${formatBRL(p.vol)}">${formatBRL(p.vol)}</div>
-                  <div class="flex items-center justify-between mt-2 pt-2 border-t border-borderSubtle text-[11px]">
-                    <span class="text-slate-500">↗ ${p.outCount} · ↙ ${p.inCount}</span>
-                    ${p.delayed > 0 ? `<span class="font-semibold text-semRed-text">${p.delayed} atraso(s)</span>` : `<span class="text-semGreen-text font-medium">Em dia</span>`}
+                  <div class="font-display font-bold text-xl xl:text-2xl text-navy-900 tabular-nums mt-1.5 truncate" title="${formatBRL(summary.outLiquidado)}">${formatBRL(summary.outLiquidado)}</div>
+                </div>
+                <div class="mt-3 pt-2.5 border-t border-borderSubtle text-xs">
+                  <div class="flex items-baseline justify-between gap-2">
+                    <span class="text-slate-500">Previsto no dia</span>
+                    <span class="font-semibold text-navy-900 tabular-nums truncate" title="${formatBRL(summary.outPrevisto)}">${formatBRL(summary.outPrevisto)}</span>
                   </div>
                 </div>
-              `).join('')}
+              </div>
+
+              <div class="bg-white rounded-xl border border-borderLight p-4 flex flex-col justify-between">
+                <div>
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Recebimentos</span>
+                    <span class="text-[10px] font-semibold text-semGreen-text">Liquidado</span>
+                  </div>
+                  <div class="font-display font-bold text-xl xl:text-2xl text-royal-600 tabular-nums mt-1.5 truncate" title="${formatBRL(summary.inLiquidado)}">${formatBRL(summary.inLiquidado)}</div>
+                </div>
+                <div class="mt-3 pt-2.5 border-t border-borderSubtle text-xs">
+                  <div class="flex items-baseline justify-between gap-2">
+                    <span class="text-slate-500">Previsto no dia</span>
+                    <span class="font-semibold text-navy-900 tabular-nums truncate" title="${formatBRL(summary.inPrevisto)}">${formatBRL(summary.inPrevisto)}</span>
+                  </div>
+                </div>
+              </div>
+
+              <div onclick="store.update(s => { s.activeRoute='fluxo'; s.selectedOwner='ALL'; s.readbackFilter='PENDING'; }); window.location.hash='#/fluxo';" class="bg-white rounded-xl border border-borderLight p-4 hover:border-semAmber-text/50 transition cursor-pointer flex flex-col justify-between">
+                <div>
+                  <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Readback Pendente</div>
+                  <div class="font-display font-bold text-2xl text-semAmber-text tabular-nums mt-1.5">${pendingRb.length}</div>
+                </div>
+                <div class="text-xs text-slate-500 mt-3 pt-2.5 border-t border-borderSubtle">Aguardando retorno do produto →</div>
+              </div>
+
+              <div onclick="openEsteiraWithDelayedOwners()" class="bg-white rounded-xl border border-borderLight p-4 hover:border-semRed-text/50 transition cursor-pointer flex flex-col justify-between">
+                <div>
+                  <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Atrasos e Falhas</div>
+                  <div class="font-display font-bold text-2xl text-semRed-text tabular-nums mt-1.5">${delayed.length}</div>
+                </div>
+                <div class="text-xs text-slate-500 mt-3 pt-2.5 border-t border-borderSubtle">${blockedRb.length} bloqueada(s) no readback</div>
+              </div>
             </div>
           </section>
 
-          <!-- Obrigações por Plano (Desembolso × Recebimento) -->
-          <section class="bg-white rounded-xl border border-borderLight p-5 space-y-4">
-            <div class="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-borderSubtle">
-              <div>
-                <h2 class="font-display font-bold text-base text-navy-900">Obrigações por Plano</h2>
-                <p class="text-[11px] text-slate-500 mt-0.5 tabular-nums">
-                  Total ativo: <strong class="text-navy-900">${formatBRL(summary.totalPrevistoGeral)}</strong> (${summary.totalAtivasCount} obrigações · ${summary.totalHojeCount} hoje · ${summary.totalAmanhaCount} amanhã) · Liquidadas: <strong class="text-semGreen-text">${formatBRL(summary.totalLiquidadoGeral)}</strong> (${summary.totalLiquidadasCount})
-                </p>
+          <!-- SESSÃO 2: AGENDAMENTOS -->
+          <section class="space-y-4 pt-2 border-t border-borderSubtle">
+            <div>
+              <h2 class="font-display font-bold text-lg sm:text-xl text-navy-900">Agendamentos</h2>
+            </div>
+
+            <!-- Gráficos de Pizza: Previsto vs. Liquidado -->
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              ${renderConciliationPieCard({
+                title: 'Desembolsos · Previsto vs. Liquidado',
+                previsto: summary.outPrevisto,
+                liquidado: summary.outLiquidado,
+                emAberto: summary.outEmAberto,
+                previstoAmanha: summary.outPrevistoAmanha,
+                settledColor: '#1F6E43',
+                openColor: '#D9822B',
+                openTextClass: 'text-semAmber-text',
+              })}
+              ${renderConciliationPieCard({
+                title: 'Recebimentos · Previsto vs. Liquidado',
+                previsto: summary.inPrevisto,
+                liquidado: summary.inLiquidado,
+                emAberto: summary.inEmAberto,
+                previstoAmanha: summary.inPrevistoAmanha,
+                settledColor: '#1F6E43',
+                openColor: '#D9822B',
+                openTextClass: 'text-semAmber-text',
+              })}
+            </div>
+
+            <!-- Gráfico de Barras: Projeção D+1 até D+365 -->
+            ${renderScheduledHorizonChart(state.segmentFilter, summary)}
+          </section>
+
+          <!-- SESSÃO 3: ACOMPANHAMENTO -->
+          <section class="space-y-4 pt-2 border-t border-borderSubtle">
+            <div>
+              <h2 class="font-display font-bold text-lg sm:text-xl text-navy-900">Acompanhamento</h2>
+            </div>
+
+            <!-- Esteira de Liquidação (4 Fases) -->
+            <div class="bg-white rounded-xl border border-borderLight p-5">
+              <div class="flex flex-wrap items-baseline justify-between gap-2 mb-4">
+                <h3 class="font-display font-bold text-sm sm:text-base text-navy-900">Esteira de Liquidação</h3>
               </div>
-              <div class="flex flex-wrap items-center gap-3">
-                <div class="flex items-center gap-3 text-[11px] text-slate-500">
-                  ${DIRECTION_BUCKETS.map(b => `
-                    <span class="inline-flex items-center gap-1.5">
-                      <span class="w-2.5 h-2.5 rounded-full ${b.bgClass}"></span>
-                      <span>${b.short}</span>
-                    </span>
-                  `).join('')}
-                </div>
-                <div class="inline-flex rounded-lg bg-canvas p-0.5 border border-borderLight">
-                  <button onclick="store.update(s => s.dashboardChartMetric = 'count')" class="px-2.5 py-1 rounded-md text-[11px] font-semibold cursor-pointer transition ${metric === 'count' ? 'bg-navy-900 text-white' : 'text-slate-600 hover:text-navy-900'}">Qtd</button>
-                  <button onclick="store.update(s => s.dashboardChartMetric = 'volume')" class="px-2.5 py-1 rounded-md text-[11px] font-semibold cursor-pointer transition ${metric === 'volume' ? 'bg-navy-900 text-white' : 'text-slate-600 hover:text-navy-900'}">R$</button>
-                </div>
+              <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
+                ${phaseStats.map(p => `
+                  <div onclick="store.update(s => { s.activeRoute='esteira'; s.esteiraPreset='all'; s.esteiraOwnerFilters=[]; s.esteiraSchemeFilter='ALL'; }); window.location.hash='#/esteira';" class="rounded-xl border border-borderLight bg-canvas/60 hover:bg-royal-50/50 hover:border-royal-600/35 p-4 transition cursor-pointer">
+                    <div class="flex items-center justify-between gap-2">
+                      <span class="font-display font-bold text-sm text-navy-900">${p.label}</span>
+                      <span class="text-xs font-bold text-navy-900 tabular-nums">${p.count}</span>
+                    </div>
+                    <div class="font-display font-bold text-lg text-navy-900 tabular-nums mt-2 truncate" title="${formatBRL(p.vol)}">${formatBRL(p.vol)}</div>
+                    <div class="flex items-center justify-between mt-2 pt-2 border-t border-borderSubtle text-[11px]">
+                      <span class="text-slate-500">↗ ${p.outCount} · ↙ ${p.inCount}</span>
+                      ${p.delayed > 0 ? `<span class="font-semibold text-semRed-text">${p.delayed} atraso(s)</span>` : `<span class="text-semGreen-text font-medium">Em dia</span>`}
+                    </div>
+                  </div>
+                `).join('')}
               </div>
             </div>
 
-            ${renderPlanObligationsChart(segPlans, obls, metric)}
+            <!-- Obrigações por Plano (Desembolso × Recebimento) -->
+            <div class="bg-white rounded-xl border border-borderLight p-5 space-y-4">
+              <div class="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-borderSubtle">
+                <div>
+                  <h3 class="font-display font-bold text-sm sm:text-base text-navy-900">Obrigações por Plano</h3>
+                </div>
+                <div class="flex flex-wrap items-center gap-3">
+                  <div class="flex items-center gap-3 text-[11px] text-slate-600 font-medium">
+                    ${DIRECTION_BUCKETS.map(b => `
+                      <span class="inline-flex items-center gap-1.5">
+                        <span class="w-2.5 h-2.5 rounded-full ${b.bgClass}"></span>
+                        <span>${b.short}</span>
+                      </span>
+                    `).join('')}
+                  </div>
+                  <div class="inline-flex rounded-lg bg-canvas p-0.5 border border-borderLight">
+                    <button onclick="store.update(s => s.dashboardChartMetric = 'count')" class="px-2.5 py-1 rounded-md text-[11px] font-semibold cursor-pointer transition ${metric === 'count' ? 'bg-navy-900 text-white' : 'text-slate-600 hover:text-navy-900'}">Qtd</button>
+                    <button onclick="store.update(s => s.dashboardChartMetric = 'volume')" class="px-2.5 py-1 rounded-md text-[11px] font-semibold cursor-pointer transition ${metric === 'volume' ? 'bg-navy-900 text-white' : 'text-slate-600 hover:text-navy-900'}">R$</button>
+                  </div>
+                </div>
+              </div>
+
+              ${renderPlanObligationsChart(segPlans, obls, metric)}
+            </div>
           </section>
         </div>
       `;
