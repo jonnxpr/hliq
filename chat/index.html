@@ -67,7 +67,7 @@
     /* =========================================================================
        1. ESTADO COMPARTILHADO COM O HLIQ + HISTÓRICO DO CHAT (LOCALSTORAGE)
        ========================================================================= */
-    const CHAT_THREADS_KEY = 'hliq_ia_chat_threads_v3';
+    const CHAT_THREADS_KEY = 'hliq_ia_chat_threads_v4';
 
     let hliqState = loadHliqState();
     let mobileSidebarOpen = false;
@@ -95,7 +95,7 @@
         owner: obl.owner.productId,
         detail,
       });
-      if (state.eventBus.length > 40) state.eventBus.length = 40;
+      if (state.eventBus.length > 120) state.eventBus.length = 120;
     }
 
     function createSampleThreads(state) {
@@ -113,6 +113,10 @@
         .sort((a, b) => b.amount.value - a.amount.value);
       const giroTotal = giroOuts.reduce((acc, o) => acc + o.amount.value, 0);
 
+      const pendingRbTop = pendingRb.slice(0, 8);
+      const giroTop = giroOuts.slice(0, 8);
+      const res003Amt = res003 ? formatBRL(res003.amount) : formatBRL(1875000);
+
       return [
         {
           id: 'thr-sample-readback',
@@ -129,10 +133,10 @@
               id: 'm-rb-2',
               role: 'assistant',
               ts: '14:12',
-              text: `Encontrei ${pendingRb.length} obrigações aguardando retorno do produto responsável (Readback pendente), totalizando ${formatBRL(rbTotal)}.`,
+              text: `Encontrei ${pendingRb.length} obrigações aguardando retorno do produto responsável (Readback pendente), totalizando ${formatBRL(rbTotal)}.${pendingRb.length > pendingRbTop.length ? ` Mostrando as ${pendingRbTop.length} de maior valor:` : ''}`,
               table: {
                 columns: ['Obrigação', 'Produto', 'Tipo', 'Vencimento', 'Valor'],
-                rows: pendingRb.map(o => [
+                rows: pendingRbTop.map(o => [
                   o.obligationId,
                   labelProduct(o.owner.productId),
                   o.readback?.type === 'APPROVAL' ? 'Alçada' : 'Plano',
@@ -149,14 +153,14 @@
         },
         {
           id: 'thr-sample-reserva',
-          title: 'Identificação Conta Reserva (R$ 18.750)',
+          title: `Identificação Conta Reserva (${res003Amt})`,
           updatedAt: 'Hoje · 11:45',
           messages: [
             {
               id: 'm-res-1',
               role: 'user',
               ts: '11:45',
-              text: 'Qual obrigação corresponde à entrada de R$ 18.750 na Conta Reserva?',
+              text: `Qual obrigação corresponde à entrada de ${res003Amt} na Conta Reserva?`,
             },
             {
               id: 'm-res-2',
@@ -187,10 +191,10 @@
               id: 'm-gr-2',
               role: 'assistant',
               ts: '10:20',
-              text: `Há ${giroOuts.length} desembolsos de Capital de Giro ativos no HLIQ (total de ${formatBRL(giroTotal)}), distribuídos nos planos PLN-ATACADO-GIRO e PLN-ATACADO-GIRO-BPX.`,
+              text: `Há ${giroOuts.length} desembolsos de Capital de Giro ativos no HLIQ (total de ${formatBRL(giroTotal)}), distribuídos nos planos PLN-ATACADO-GIRO e PLN-ATACADO-GIRO-BPX.${giroOuts.length > giroTop.length ? ` Mostrando os ${giroTop.length} maiores:` : ''}`,
               table: {
                 columns: ['Obrigação', 'Contrato', 'Vencimento', 'Status', 'Valor'],
-                rows: giroOuts.map(o => [
+                rows: giroTop.map(o => [
                   o.obligationId,
                   o.references.businessReference,
                   formatDateBR(o.dueDate),
@@ -1072,7 +1076,7 @@
                     <span class="font-medium text-bv-navy truncate">${escapeHtml(it.product)}</span>
                   </div>
                   <div class="text-[11px] text-slate-500 mt-0.5 flex flex-wrap items-center gap-1.5">
-                    <span class="${it.direction === 'CASHIN' ? 'text-teal-700' : 'text-bv-navy'} font-medium">${it.direction === 'CASHIN' ? '↙ Recebimento' : '↗ Desembolso'}</span>
+                    <span class="${it.direction === 'CASHIN' ? 'text-bv-blue' : 'text-bv-navy'} font-medium">${it.direction === 'CASHIN' ? '↙ Recebimento' : '↗ Desembolso'}</span>
                     <span>·</span>
                     <span>${escapeHtml(it.dueDate)}</span>
                     <span>·</span>

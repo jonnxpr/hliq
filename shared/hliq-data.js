@@ -1,5 +1,5 @@
 /* HLIQ Shared State, Catalog & Seed Data (HLIQ Platform + HLIQ IA) */
-    const STORAGE_KEY = 'hliq_spa_v18_liquidado';
+    const STORAGE_KEY = 'hliq_spa_v19_bilhoes';
     const HLIQ_SYNC_META_KEY = 'hliq_ia_last_sync';
 
     const EVENT_CATALOG = {
@@ -1795,6 +1795,9 @@
         { id: 'SBX-LOG-01', time: '14:10:45', productId: 'VEICULOS', planId: 'PLN-VEICULOS', direction: 'CASHOUT', phase: 'Settlement', status: 'SETTLED', obligationId: 'OBL-01JCVT1P9L66OK07', detail: 'Desembolso validado no plano e liquidado em tempo real via Pix' },
       ];
 
+      // Escalonamento institucional (bilhões) + geração determinística de alto volume (~420 obrigações)
+      applyInstitutionalScaleAndExpand(plans, obligations, reserveEntries, eventBus, sandboxProfiles);
+
       return {
         activeRoute: 'dashboard',
         segmentFilter: 'Todos',
@@ -1827,6 +1830,454 @@
       };
     }
 
+
+    function applyInstitutionalScaleAndExpand(plans, obligations, reserveEntries, eventBus, sandboxProfiles) {
+      // 1. Limites diários institucionais por plano (coerentes com volumes diários na casa dos bilhões)
+      const PLAN_DAILY_LIMITS = {
+        'PLN-TESOURARIA': 3500000000.0,
+        'PLN-CAPTACAO-LOCAL': 2400000000.0,
+        'PLN-TVM': 2200000000.0,
+        'PLN-DERIVATIVOS': 1800000000.0,
+        'PLN-ATACADO-GIRO': 1600000000.0,
+        'PLN-ATACADO-GIRO-BPX': 950000000.0,
+        'PLN-CAMBIO-FX': 1500000000.0,
+        'PLN-TRADE-FINANCE': 1400000000.0,
+        'PLN-AGRO': 1300000000.0,
+        'PLN-NOTA-BV': 1250000000.0,
+        'PLN-BNDES': 1100000000.0,
+        'PLN-RECEBIVEIS': 980000000.0,
+        'PLN-ROTATIVO-PJ': 750000000.0,
+        'PLN-FIANCAS': 450000000.0,
+        'PLN-VENDAS-COMISSAO': 180000000.0,
+        'PLN-CONSIGNADO': 620000000.0,
+        'PLN-CONSIGNADO-REP': 580000000.0,
+        'PLN-VEICULOS': 680000000.0,
+        'PLN-VEICULOS-PORT': 420000000.0,
+        'PLN-COBRANCA': 650000000.0,
+        'PLN-CDB-POS': 540000000.0,
+        'PLN-SOLAR': 320000000.0,
+        'PLN-EGV': 380000000.0,
+        'PLN-EP-VAREJO': 260000000.0,
+        'PLN-CHEQUE-ESP': 210000000.0,
+        'PLN-CONSORCIO': 240000000.0,
+      };
+      plans.forEach(p => {
+        const lid = PLAN_DAILY_LIMITS[p.identification.planId];
+        if (lid) p.policies.limits.dailyAmount = lid;
+      });
+
+      // 2. Escalonar as 41 obrigações âncora e as 4 entradas âncora de Conta Reserva preservando 1:1 exato
+      // Atacado: ~12x (ex.: R$ 4,85M -> R$ 58,2M; R$ 9,2M -> R$ 110,4M)
+      // Varejo: ~100x para lotes de carteira/convênio/cobrança (ex.: R$ 18.750 -> R$ 1.875.000; R$ 4.250 -> R$ 425.000)
+      const anchorScale = (seg, baseVal) => {
+        if (seg === 'Atacado') return Math.round(baseVal * 12);
+        return Math.round(baseVal * 100);
+      };
+
+      obligations.forEach(o => {
+        o.amount.value = anchorScale(o.segment, o.amount.value);
+      });
+      reserveEntries.forEach(r => {
+        r.amount = anchorScale(r.segment, r.amount);
+      });
+      sandboxProfiles.forEach(sp => {
+        sp.amount = anchorScale(sp.segment, sp.amount);
+      });
+
+      // 3. Catálogo determinístico por plano para expandir para ~420 obrigações institucionais
+      // Cada entrada define: quantidade extra, faixa de ticket (R$), contrapartes realistas e prefixo de contrato
+      const PLAN_PROFILES = {
+        'PLN-TESOURARIA':       { count: 22, minV: 42000000, maxV: 118000000, prefix: 'TES-LIQ-2027', parties: ['BANCO-CENTRAL-STR', 'B3-CAMARA-LIQ', 'FUNDO-SOBERANO-INST', 'MESA-TESOURARIA-BR', 'CLEARING-INTERBANC'] },
+        'PLN-CAPTACAO-LOCAL':   { count: 18, minV: 28000000, maxV: 84000000,  prefix: 'CAP-CDI-2027', parties: ['ASSET-ALFA-GESTAO', 'PREV-INSTITUCIONAL', 'FUNDO-RF-PRIME', 'TESOURARIA-CORPORATE', 'GESTORA-SUL-CAP'] },
+        'PLN-TVM':              { count: 16, minV: 24000000, maxV: 76000000,  prefix: 'TVM-DEB-2027', parties: ['CETIP-B3-REGISTRO', 'ENERGIA-SUDESTE-SA', 'INFRA-RODOVIAS-SA', 'SANEAMENTO-BR-SA', 'HOLDING-INDUSTRIAL'] },
+        'PLN-DERIVATIVOS':      { count: 16, minV: 18000000, maxV: 58000000,  prefix: 'NDF-USD-2027', parties: ['EXPORTADORA-ATLANTICO', 'TRADING-AGRO-GLOBAL', 'SIDERURGICA-MINAS-SA', 'PETROQUIMICA-SUL-SA', 'CONGLOMERADO-CIB-BR'] },
+        'PLN-ATACADO-GIRO':     { count: 20, minV: 14000000, maxV: 48000000,  prefix: 'CIB-GIRO-2027', parties: ['CORP-ALFA-IND', 'INDUSTRIA-PAULISTA-SA', 'GRUPO-HORIZONTE-IND', 'METALURGICA-ATLAS-SA', 'ALIMENTOS-SERRANA-SA'] },
+        'PLN-ATACADO-GIRO-BPX': { count: 14, minV: 8500000,  maxV: 28000000,  prefix: 'CIB-BPX-2027', parties: ['CORP-METAL-SUL-SA', 'DISTRIBUIDORA-VANGUARDA', 'LOGISTICA-NACIONAL-SA', 'REDE-ATACADISTA-BR', 'SUPRIMENTOS-CIB-LTDA'] },
+        'PLN-CAMBIO-FX':        { count: 16, minV: 16000000, maxV: 52000000,  prefix: 'FX-SPOT-2027', parties: ['PARCEIRO-FX-GLOBAL', 'IMPORTADORA-PACIFICO', 'EXPORT-COMMODITIES-SA', 'CORP-AUTO-GLOBAL', 'TRADING-EURO-BR'] },
+        'PLN-TRADE-FINANCE':    { count: 14, minV: 15000000, maxV: 46000000,  prefix: 'ACC-ACE-2027', parties: ['AGROEXPORT-CERRADO', 'CELULOSE-BRASIL-SA', 'MINERACAO-VALE-NORTE', 'QUIMICA-GLOBAL-IND', 'NAVEGACAO-SANTOS-SA'] },
+        'PLN-AGRO':             { count: 16, minV: 12000000, maxV: 42000000,  prefix: 'CCB-AGRO-2027', parties: ['COOP-CAMPO-ALTO', 'FAZENDA-HORIZONTE', 'USINA-CENTRO-OESTE', 'AGROPECUARIA-VERDE-SA', 'GRAOS-MATO-GROSSO'] },
+        'PLN-NOTA-BV':          { count: 14, minV: 14000000, maxV: 44000000,  prefix: 'NOTA-BV-2027', parties: ['CONSTRUTORA-PLANALTO', 'VAREJISTA-NACIONAL-SA', 'TELECOM-SUDESTE-SA', 'SAUDE-INTEGRADA-SA', 'ENERGIA-LIMPA-HOLD'] },
+        'PLN-BNDES':            { count: 14, minV: 11000000, maxV: 36000000,  prefix: 'BNDES-FIN-2027', parties: ['INDUSTRIA-MAQ-SUL', 'FROTAS-BRASIL-SA', 'INFRA-PORTUARIA-SA', 'USINA-SOLAR-NE', 'METAL-PESADA-SP'] },
+        'PLN-RECEBIVEIS':       { count: 18, minV: 6500000,  maxV: 24000000,  prefix: 'DUP-ESC-2027', parties: ['SACADO-ATACADAO-BR', 'FORNECEDOR-TEC-LTDA', 'REDE-SUPER-NACIONAL', 'IND-EMBALAGENS-SA', 'DISTRIB-FARMA-BR'] },
+        'PLN-ROTATIVO-PJ':      { count: 14, minV: 4800000,  maxV: 18000000,  prefix: 'ROT-PJ-2027',  parties: ['DISTRIBUIDORA-NORTE-PJ', 'TRANSP-CARGA-EXPRESS', 'COMERCIO-PECAS-SA', 'SERVICOS-ENG-LTDA', 'ATELIE-IND-TEXTIL'] },
+        'PLN-FIANCAS':          { count: 10, minV: 3200000,  maxV: 12500000,  prefix: 'FIANCA-2027',  parties: ['ENGENHARIA-OBRAS-SA', 'CONCESSIONARIA-BR101', 'CONSORTIUM-INFRA-RJ', 'EMPREENDIMENTOS-SUL', 'ENERGIA-TRANS-SA'] },
+        'PLN-VENDAS-COMISSAO':  { count: 10, minV: 1200000,  maxV: 5600000,   prefix: 'REBATE-2027',  parties: ['PARCEIRO-DELTA', 'REDE-CORRESPOND-SP', 'ASSESSORIA-FIN-SUL', 'BROKER-VEICULOS-MG', 'PARCEIRO-SOLAR-NE'] },
+        // Varejo (lotes de carteira, convênios, concessionárias, cobrança em massa)
+        'PLN-VEICULOS':         { count: 24, minV: 2800000,  maxV: 9400000,   prefix: 'LOTE-VEIC-2027', parties: ['CONCESS-VALE-AUTO', 'CONCESS-PRIME-MOTORS', 'LOJA-AUTO-SUL', 'AUTO-CENTER-PAULISTA', 'REDE-SEMINOVOS-BR'] },
+        'PLN-VEICULOS-PORT':    { count: 14, minV: 2200000,  maxV: 7200000,   prefix: 'PORT-VEIC-2027', parties: ['IF-PORTADORA-033', 'IF-PORTADORA-341', 'IF-PORTADORA-237', 'CONCESS-NACIONAL-VEIC', 'REDE-AUTO-PREMIUM'] },
+        'PLN-CONSIGNADO':       { count: 22, minV: 2400000,  maxV: 8800000,   prefix: 'LOTE-CNSG-2027', parties: ['CONVENIO-CLT-SP', 'CONVENIO-INSS-LOTE', 'CONVENIO-GOV-MG', 'CORRESPOND-CRED-BR', 'FOLHA-ESTADUAL-RJ'] },
+        'PLN-CONSIGNADO-REP':   { count: 14, minV: 3500000,  maxV: 11500000,  prefix: 'REP-CONSIG-2027', parties: ['DATAPREV-REPASSE', 'CONVENIO-SIAPE-BR', 'PREFEITURA-CAP-SP', 'CONVENIO-CLT-04', 'CONVENIO-ESTADUAL-PR'] },
+        'PLN-COBRANCA':         { count: 20, minV: 2600000,  maxV: 9200000,   prefix: 'LOTE-COBR-2027', parties: ['ARRECADACAO-PIX-01', 'ARRECADACAO-STR-02', 'LIQ-BOLETOS-CIP', 'CARTEIRA-VAR-COBR', 'CENTRAL-BAIXAS-BV'] },
+        'PLN-CDB-POS':          { count: 16, minV: 3200000,  maxV: 10800000,  prefix: 'LOTE-CDB-2027', parties: ['DIST-INVEST-VAR', 'PLATAFORMA-RF-01', 'CARTEIRA-PRIV-PF', 'RESGATE-CDB-DIARIO', 'APLIC-CDB-LOTE'] },
+        'PLN-SOLAR':            { count: 12, minV: 1600000,  maxV: 5800000,   prefix: 'LOTE-SOL-2027', parties: ['INTEGRADOR-LUZ-SOLAR', 'INTEGRADOR-SOL-SUL', 'DISTRIB-FOTOVOLT-NE', 'ENERGIA-SOLAR-MG', 'PARCEIRO-SOLAR-SP'] },
+        'PLN-EGV':              { count: 12, minV: 1900000,  maxV: 6400000,   prefix: 'LOTE-EGV-2027', parties: ['CARTEIRA-EGV-SP', 'CARTEIRA-EGV-SUL', 'REDE-GARANTIA-AUTO', 'CRED-GARANTIA-RJ', 'ORIGINACAO-EGV-BR'] },
+        'PLN-EP-VAREJO':        { count: 10, minV: 1400000,  maxV: 4900000,   prefix: 'LOTE-EP-2027',  parties: ['ORIGINACAO-APP-BV', 'CARTEIRA-EP-DIGITAL', 'LOTE-DESEMB-PF', 'REDE-VAREJO-DIGITAL', 'PARC-CRED-PESSOAL'] },
+        'PLN-CHEQUE-ESP':       { count: 8,  minV: 1100000,  maxV: 3800000,   prefix: 'LOTE-CHQ-2027', parties: ['CONTA-DIGITAL-BV', 'CARTEIRA-ROT-PF', 'LIQ-CHQ-ESPECIAL', 'ENCARGOS-CONTA-PF'] },
+        'PLN-CONSORCIO':        { count: 10, minV: 1500000,  maxV: 5200000,   prefix: 'LOTE-CONS-2027', parties: ['GRUPO-CONS-AUTO-42', 'GRUPO-CONS-IMOV-18', 'ADM-CONSORCIO-BV', 'CONTEMPLADOS-JAN27', 'ASSEMBLEIA-CONS-09'] },
+      };
+
+      // Gerador pseudo-aleatório determinístico (LCG) para estabilidade absoluta entre telas e reloads
+      let seed = 20270114;
+      function nextRand() {
+        seed = (seed * 1664525 + 1013904223) % 4294967296;
+        return seed / 4294967296;
+      }
+
+      function roundMoney(v) {
+        return Math.round(v / 10000) * 10000;
+      }
+
+      const planMap = Object.fromEntries(plans.map(p => [p.identification.planId, p]));
+      const generatedEvents = [];
+      let seq = 100;
+
+      // Controle de exceções globais realistas (sem inflar demais a fila de readback/atrasos)
+      let extraPendingRb = 0;
+      const MAX_EXTRA_RB = 18;
+      let extraFails = 0;
+      const MAX_EXTRA_FAILS = 14;
+      let extraBlocked = 0;
+      const MAX_EXTRA_BLOCKED = 4;
+      let extraCancelled = 0;
+      const MAX_EXTRA_CANCELLED = 8;
+      let extraPortedVeic = 0;
+      const MAX_EXTRA_PORTED_VEIC = 3;
+
+      plans.forEach((plan, pIdx) => {
+        const planId = plan.identification.planId;
+        const prof = PLAN_PROFILES[planId];
+        if (!prof) return;
+        const productId = plan.identification.owner.productId;
+        const operatorId = plan.identification.owner.operatorId;
+        const seg = plan.segment;
+        const dirs = plan.eligibility.directions;
+        const schemes = plan.routing.allowedScheme;
+        const cutoffTime = plan.policies.cutoff.time || '17:00';
+
+        // Saldo já usado hoje pelas obrigações âncora deste plano
+        let usedToday = obligations
+          .filter(o => o.planId === planId && o.dueDate <= '2027-01-14' && o.status !== 'CANCELLED')
+          .reduce((a, o) => a + o.amount.value, 0);
+        const dailyCap = plan.policies.limits.dailyAmount * 0.92;
+
+        for (let i = 0; i < prof.count; i++) {
+          seq += 1;
+          const r1 = nextRand();
+          const r2 = nextRand();
+          const r3 = nextRand();
+
+          // Direção estritamente aderente ao plano (equilíbrio ~55% CASHOUT / 45% CASHIN quando bidirecional)
+          const direction = dirs.length === 1
+            ? dirs[0]
+            : ((i + pIdx) % 9 < 5 ? 'CASHOUT' : 'CASHIN');
+
+          // Data: ~82% hoje (2027-01-14), ~18% amanhã (2027-01-15)
+          const isTomorrow = (i % 6 === 5);
+          const dueDate = isTomorrow ? '2027-01-15' : '2027-01-14';
+
+          // Valor respeitando limite diário do plano para obrigações de hoje
+          let val = roundMoney(prof.minV + r1 * (prof.maxV - prof.minV));
+          if (!isTomorrow) {
+            const remaining = dailyCap - usedToday;
+            if (remaining < prof.minV * 0.35) {
+              // Se chegou perto do limite do dia, agenda para amanhã (D+1) mantendo coerência com o plano
+              val = roundMoney(prof.minV + r1 * (prof.maxV - prof.minV));
+            } else {
+              val = Math.min(val, roundMoney(remaining * 0.65));
+              if (val < 100000) val = 100000;
+            }
+          }
+          const finalDueDate = (!isTomorrow && (usedToday + val > dailyCap)) ? '2027-01-15' : dueDate;
+          if (finalDueDate === '2027-01-14') usedToday += val;
+
+          const primaryScheme = schemes[i % schemes.length];
+          const fallbackScheme = schemes.find(sc => sc !== primaryScheme) || primaryScheme;
+          const counterparty = prof.parties[(i + pIdx) % prof.parties.length];
+          const hour = 8 + (seq % 8);
+          const min = (seq * 7) % 60;
+          const sec = (seq * 13) % 60;
+          const tsShort = `${String(hour).padStart(2, '0')}:${String(min).padStart(2, '0')}:${String(sec).padStart(2, '0')}`;
+          const oblCode = `OBL-27${String(pIdx + 1).padStart(2, '0')}${String(seq).padStart(4, '0')}${direction === 'CASHIN' ? 'IN' : 'OU'}`;
+          const bizRef = `${prof.prefix}-${String(1000 + seq)}`;
+          const pattern = direction === 'CASHIN'
+            ? 'IDENTIFIED_RECEIPTS'
+            : (plan.eligibility.settlementPatterns.includes('DIRECT_CASHOUT') ? 'DIRECT_CASHOUT' : 'SINGLE_TRANSFER');
+
+          // Determina status, fase, readback, atraso, ordens e eventos de forma realista
+          let phase = 'Settlement';
+          let flowStage = 'DESFECHO';
+          let status = 'SETTLED';
+          let readback = { state: 'NONE', type: null, requestedEvent: null, requestedAt: null, message: '' };
+          let delay = { isDelayed: false, severity: 'none', reason: '', minutesLate: 0, affectedScheme: null };
+          let orders = [];
+          let events = [];
+          let portabilityFlag = false;
+
+          if (finalDueDate === '2027-01-15') {
+            // Obrigações agendadas para amanhã (D+1)
+            if (productId === 'VEICULOS' && direction === 'CASHOUT' && extraPortedVeic < MAX_EXTRA_PORTED_VEIC) {
+              extraPortedVeic += 1;
+              portabilityFlag = true;
+              phase = 'Clearing';
+              flowStage = 'JANELA_AGENDAMENTO';
+              status = 'SCHEDULED_WINDOW';
+              delay = { isDelayed: true, severity: 'warning', reason: 'Contrato portado (Financiamento Rodas) — retido na janela de 15/01/2027 para cancelamento', minutesLate: 18 + extraPortedVeic * 6, affectedScheme: primaryScheme };
+              events = [
+                { ts: tsShort, name: 'OBLIGATION_REGISTERED', detail: `Lote ${labelProduct(productId)} registrado para 15/01/2027` },
+                { ts: tsShort, name: 'SETTLEMENT_SCHEDULED', detail: 'Retida na janela de 15/01/2027 por aviso de portabilidade' },
+              ];
+            } else if (direction === 'CASHOUT' && extraPendingRb < MAX_EXTRA_RB && (productId === 'CAPITAL-GIRO' || r2 < 0.14)) {
+              extraPendingRb += 1;
+              const isAppr = seg === 'Atacado';
+              phase = isAppr ? 'Clearing' : 'Matching';
+              flowStage = isAppr ? 'CONFERENCIA_ALCADA' : 'READBACK_PLANO';
+              status = isAppr ? 'AWAITING_APPROVAL_READBACK' : 'AWAITING_PLAN_READBACK';
+              readback = {
+                state: 'PENDING',
+                type: isAppr ? 'APPROVAL' : 'PLAN_CONFIRMATION',
+                requestedEvent: isAppr ? 'APPROVAL_REQUESTED' : 'OBLIGATION_CONFIRMATION_REQUESTED',
+                requestedAt: `2027-01-14T${tsShort}-03:00`,
+                message: isAppr
+                  ? `Aguardando aprovação de alçada pelo responsável ${labelProduct(productId)} para janela de 15/01/2027.`
+                  : `Aguardando confirmação do plano ${planId} pelo responsável ${labelProduct(productId)}.`,
+              };
+              events = [
+                { ts: tsShort, name: 'OBLIGATION_REGISTERED', detail: `Obrigação registrada para 15/01/2027 (${planId})` },
+                { ts: tsShort, name: readback.requestedEvent, detail: `Readback enviado para ${labelProduct(productId)}` },
+              ];
+            } else if (direction === 'CASHIN') {
+              phase = 'Matching';
+              flowStage = 'RECEPCAO_VALIDACAO';
+              status = 'REGISTERED';
+              events = [{ ts: tsShort, name: 'OBLIGATION_REGISTERED', detail: `Recebimento agendado para 15/01/2027 (${planId})` }];
+            } else {
+              phase = 'Clearing';
+              flowStage = 'JANELA_AGENDAMENTO';
+              status = 'SCHEDULED_WINDOW';
+              events = [
+                { ts: tsShort, name: 'OBLIGATION_REGISTERED', detail: `Desembolso agendado para 15/01/2027 (${planId})` },
+                { ts: tsShort, name: 'SETTLEMENT_SCHEDULED', detail: 'Agendada na janela de liquidação de 15/01/2027' },
+              ];
+            }
+          } else {
+            // Obrigações de hoje (2027-01-14)
+            const settledThreshold = direction === 'CASHIN' ? 0.77 : 0.67;
+            if (r2 < settledThreshold) {
+              // Liquidada
+              phase = 'Settlement';
+              flowStage = 'DESFECHO';
+              status = 'SETTLED';
+              orders = [{
+                orderId: `${direction === 'CASHIN' ? 'REC' : 'ORD'}-${primaryScheme.slice(0, 3)}-${7000 + seq}`,
+                attempt: 1,
+                scheme: primaryScheme,
+                sentAt: tsShort,
+                status: direction === 'CASHIN' ? 'PAYMENT_RECEIVED' : 'PAYMENT_DELIVERED',
+                detail: `${labelDirection(direction)} liquidado via ${labelScheme(primaryScheme)}`,
+              }];
+              events = [
+                { ts: tsShort, name: 'OBLIGATION_REGISTERED', detail: `${labelDirection(direction)} registrado no plano ${planId}` },
+                { ts: tsShort, name: 'OBLIGATION_SETTLED', detail: `Liquidação confirmada via ${labelScheme(primaryScheme)}` },
+              ];
+            } else if (r2 < 0.72 && extraCancelled < MAX_EXTRA_CANCELLED && direction === 'CASHOUT') {
+              extraCancelled += 1;
+              phase = 'Fails';
+              flowStage = 'DESFECHO';
+              status = 'CANCELLED';
+              events = [
+                { ts: tsShort, name: 'OBLIGATION_REGISTERED', detail: `Desembolso registrado no plano ${planId}` },
+                { ts: tsShort, name: 'OBLIGATION_CANCELLED', detail: 'Cancelada antes do envio ao arranjo por solicitação do produto' },
+              ];
+            } else if (r2 < 0.79 && extraPendingRb < MAX_EXTRA_RB && (direction === 'CASHOUT' || r3 < 0.35)) {
+              extraPendingRb += 1;
+              const isAppr = seg === 'Atacado' || val >= 8000000;
+              phase = isAppr ? 'Clearing' : 'Matching';
+              flowStage = isAppr ? 'CONFERENCIA_ALCADA' : 'READBACK_PLANO';
+              status = isAppr ? 'AWAITING_APPROVAL_READBACK' : 'AWAITING_PLAN_READBACK';
+              readback = {
+                state: 'PENDING',
+                type: isAppr ? 'APPROVAL' : 'PLAN_CONFIRMATION',
+                requestedEvent: isAppr ? 'APPROVAL_REQUESTED' : 'OBLIGATION_CONFIRMATION_REQUESTED',
+                requestedAt: `2027-01-14T${tsShort}-03:00`,
+                message: isAppr
+                  ? `Aguardando aprovação de alçada de ${labelProduct(productId)} (operação acima da alçada automática).`
+                  : `Aguardando confirmação do responsável ${labelProduct(productId)} sobre o plano ${planId}.`,
+              };
+              if (extraPendingRb % 3 === 0) {
+                delay = { isDelayed: true, severity: 'warning', reason: `Readback aguardando resposta há ${22 + (seq % 35)} min`, minutesLate: 22 + (seq % 35), affectedScheme: null };
+              }
+              events = [
+                { ts: tsShort, name: 'OBLIGATION_REGISTERED', detail: `Obrigação registrada no plano ${planId}` },
+                { ts: tsShort, name: readback.requestedEvent, detail: `Readback solicitado ao responsável ${labelProduct(productId)}` },
+              ];
+            } else if (r2 < 0.85 && extraFails < MAX_EXTRA_FAILS && direction === 'CASHOUT' && schemes.length > 1) {
+              extraFails += 1;
+              phase = 'Fails';
+              flowStage = 'FAILOVER_RETRY';
+              status = 'RETRYING_FALLBACK';
+              delay = {
+                isDelayed: true,
+                severity: 'warning',
+                reason: `Falha no ${labelScheme(primaryScheme)} — Fallback acionado para ${labelScheme(fallbackScheme)} (Tentativa 2/${plan.policies.retry.maximumAttempts})`,
+                minutesLate: 12 + (seq % 28),
+                affectedScheme: primaryScheme,
+              };
+              orders = [
+                { orderId: `ORD-${primaryScheme.slice(0, 3)}-${7000 + seq}A`, attempt: 1, scheme: primaryScheme, sentAt: tsShort, status: 'PAYMENT_FAILED', detail: `Indisponibilidade momentânea no arranjo ${labelScheme(primaryScheme)}` },
+                { orderId: `ORD-${fallbackScheme.slice(0, 3)}-${7000 + seq}B`, attempt: 2, scheme: fallbackScheme, sentAt: tsShort, status: 'SETTLEMENT_REQUESTED', detail: `Troca automática para ${labelScheme(fallbackScheme)} conforme plano ${planId}` },
+              ];
+              events = [
+                { ts: tsShort, name: 'OBLIGATION_REGISTERED', detail: `Desembolso registrado no plano ${planId}` },
+                { ts: tsShort, name: 'PAYMENT_FAILED', detail: `Falha no arranjo ${labelScheme(primaryScheme)}` },
+                { ts: tsShort, name: 'SETTLE_OBLIGATION', detail: `Fallback acionado para ${labelScheme(fallbackScheme)}` },
+              ];
+            } else if (r2 < 0.88 && extraBlocked < MAX_EXTRA_BLOCKED && direction === 'CASHOUT') {
+              extraBlocked += 1;
+              phase = 'Clearing';
+              flowStage = 'CONFERENCIA_ALCADA';
+              status = 'BLOCKED_NOT_SETTLED';
+              readback = {
+                state: 'NOT_SETTLED',
+                type: 'APPROVAL',
+                requestedEvent: 'APPROVAL_REQUESTED',
+                requestedAt: `2027-01-14T${tsShort}-03:00`,
+                message: `Disparo bloqueado pelo responsável ${labelProduct(productId)} após divergência cadastral no readback.`,
+              };
+              delay = { isDelayed: true, severity: 'danger', reason: 'Bloqueada no Readback — disparo impedido', minutesLate: 48 + (seq % 40), affectedScheme: null };
+              events = [
+                { ts: tsShort, name: 'OBLIGATION_REGISTERED', detail: `Desembolso registrado no plano ${planId}` },
+                { ts: tsShort, name: 'OBLIGATION_NOT_SETTLED', detail: 'Readback bloqueado pelo produto responsável' },
+              ];
+            } else if (direction === 'CASHIN') {
+              phase = 'Matching';
+              flowStage = 'RECEPCAO_VALIDACAO';
+              status = 'REGISTERED';
+              events = [
+                { ts: tsShort, name: 'OBLIGATION_REGISTERED', detail: `Recebimento previsto registrado no plano ${planId}` },
+              ];
+            } else if (r3 < 0.45) {
+              phase = 'Clearing';
+              flowStage = 'JANELA_AGENDAMENTO';
+              status = 'SCHEDULED_WINDOW';
+              events = [
+                { ts: tsShort, name: 'OBLIGATION_REGISTERED', detail: `Desembolso registrado no plano ${planId}` },
+                { ts: tsShort, name: 'SETTLEMENT_SCHEDULED', detail: `Aguardando janela operacional antes do corte ${cutoffTime}` },
+              ];
+            } else {
+              phase = 'Settlement';
+              flowStage = 'EXECUCAO_PAYMENTS';
+              status = 'SETTLEMENT_REQUESTED';
+              orders = [{
+                orderId: `ORD-${primaryScheme.slice(0, 3)}-${7000 + seq}`,
+                attempt: 1,
+                scheme: primaryScheme,
+                sentAt: tsShort,
+                status: 'SETTLEMENT_REQUESTED',
+                detail: `Enviada ao arranjo ${labelScheme(primaryScheme)} — aguardando confirmação`,
+              }];
+              events = [
+                { ts: tsShort, name: 'OBLIGATION_REGISTERED', detail: `Desembolso registrado no plano ${planId}` },
+                { ts: tsShort, name: 'SETTLEMENT_REQUESTED', detail: `Em execução via ${labelScheme(primaryScheme)}` },
+              ];
+            }
+          }
+
+          const obl = {
+            obligationId: oblCode,
+            planId,
+            planVersion: plan.identification.version || 1,
+            segment: seg,
+            owner: { productId, operatorId },
+            direction,
+            settlementPattern: pattern,
+            amount: { value: val, currency: 'BRL' },
+            debtor: direction === 'CASHOUT'
+              ? { partyId: operatorId, accountId: `ACC-ORIG-${productId.slice(0, 6)}` }
+              : { partyId: counterparty, accountId: `ACC-EXT-${341 + (seq % 50)}-${seq}` },
+            creditor: direction === 'CASHOUT'
+              ? { partyId: counterparty, accountId: `ACC-EXT-${237 + (seq % 50)}-${seq}` }
+              : { partyId: operatorId, accountId: `ACC-REC-${productId.slice(0, 6)}` },
+            references: { businessReference: bizRef, correlationId: `CORR-${7000 + seq}` },
+            dueDate: finalDueDate,
+            expireAt: `${finalDueDate}T${cutoffTime}:00-03:00`,
+            createdAt: `2027-01-14T${tsShort}-03:00`,
+            phase,
+            flowStage,
+            status,
+            readback,
+            delay,
+            orders,
+            events,
+          };
+          if (portabilityFlag) obl.portabilityFlag = true;
+          obligations.push(obl);
+
+          // Seleciona eventos representativos para enriquecer o Histórico de Eventos (~60 eventos)
+          if (generatedEvents.length < 48 && (i === 0 || i === 5 || status === 'RETRYING_FALLBACK' || status === 'BLOCKED_NOT_SETTLED' || readback.state === 'PENDING')) {
+            const lastEv = events[events.length - 1];
+            generatedEvents.push({
+              id: `EVT-${200 + generatedEvents.length}`,
+              ts: lastEv.ts,
+              name: lastEv.name,
+              obligationId: oblCode,
+              owner: productId,
+              detail: lastEv.detail,
+            });
+          }
+        }
+      });
+
+      // 4. Criar 8 entradas adicionais na Conta Reserva (total 12) com correspondência exata 1:1 a recebimentos em aberto
+      const alreadyMatchedIds = new Set(['OBL-01JCVT9C3D11IN09', 'OBL-01JCVT5H4J22IN08', 'OBL-01JCVU8K1P44IN11', 'OBL-01JCVZ1M1A02AG24']);
+      const openCashInPool = obligations
+        .filter(o => o.direction === 'CASHIN' && o.status === 'REGISTERED' && o.dueDate === '2027-01-14' && !alreadyMatchedIds.has(o.obligationId))
+        .sort((a, b) => b.amount.value - a.amount.value);
+
+      const usedProductsForRes = new Set();
+      let resSeq = 5;
+      for (const cand of openCashInPool) {
+        if (reserveEntries.length >= 12) break;
+        if (usedProductsForRes.has(cand.owner.productId) && openCashInPool.length > 10) continue;
+        usedProductsForRes.add(cand.owner.productId);
+        const plan = planMap[cand.planId];
+        const scheme = plan ? plan.routing.allowedScheme[0] : (cand.segment === 'Atacado' ? 'STR' : 'PIX');
+        reserveEntries.push({
+          entryId: `RES-2027-${String(resSeq).padStart(3, '0')}`,
+          receivedAt: cand.createdAt,
+          scheme,
+          amount: cand.amount.value,
+          originParty: cand.debtor.partyId,
+          originAccount: cand.debtor.accountId,
+          status: 'UNIDENTIFIED',
+          matchedObligationId: null,
+          segment: cand.segment,
+        });
+        resSeq += 1;
+      }
+
+      // 5. Incorporar eventos ao barramento ordenados do mais recente ao mais antigo
+      generatedEvents.forEach(ev => eventBus.push(ev));
+      eventBus.sort((a, b) => String(b.ts).localeCompare(String(a.ts)));
+
+      // 6. Expandir perfis do Sandbox para refletir alto volume institucional nos principais produtos
+      const extraSandbox = [
+        { id: 'sbx-tes-1', segment: 'Atacado', productId: 'TESOURARIA', planId: 'PLN-TESOURARIA', direction: 'CASHOUT', settlementPattern: 'SINGLE_TRANSFER', scheme: 'STR', amount: 85000000.0, dueDate: '2027-01-14', time: '14:15', businessReference: 'TES-LIQ-2027-901', counterparty: 'B3-CAMARA-LIQ', simReadbackPlan: false, simReadbackApproval: true, simReadbackBlocked: false, simSchemeFail: false, simAfterCutoff: false, lastOutcome: 'Pronto' },
+        { id: 'sbx-tes-2', segment: 'Atacado', productId: 'TESOURARIA', planId: 'PLN-TESOURARIA', direction: 'CASHIN', settlementPattern: 'SINGLE_TRANSFER', scheme: 'STR', amount: 112000000.0, dueDate: '2027-01-14', time: '14:18', businessReference: 'TES-LIQ-2027-902', counterparty: 'BANCO-CENTRAL-STR', simReadbackPlan: false, simReadbackApproval: false, simReadbackBlocked: false, simSchemeFail: false, simAfterCutoff: false, lastOutcome: 'Pronto' },
+        { id: 'sbx-tes-3', segment: 'Atacado', productId: 'TESOURARIA', planId: 'PLN-TESOURARIA', direction: 'CASHOUT', settlementPattern: 'SINGLE_TRANSFER', scheme: 'STR', amount: 64000000.0, dueDate: '2027-01-15', time: '16:55', businessReference: 'TES-LIQ-2027-903', counterparty: 'CLEARING-INTERBANC', simReadbackPlan: false, simReadbackApproval: false, simReadbackBlocked: false, simSchemeFail: false, simAfterCutoff: true, lastOutcome: 'Pronto' },
+        { id: 'sbx-cap-1', segment: 'Atacado', productId: 'CAPTACAO-LOCAL', planId: 'PLN-CAPTACAO-LOCAL', direction: 'CASHIN', settlementPattern: 'SINGLE_TRANSFER', scheme: 'STR', amount: 74500000.0, dueDate: '2027-01-14', time: '14:22', businessReference: 'CAP-CDI-2027-810', counterparty: 'ASSET-ALFA-GESTAO', simReadbackPlan: false, simReadbackApproval: false, simReadbackBlocked: false, simSchemeFail: false, simAfterCutoff: false, lastOutcome: 'Pronto' },
+        { id: 'sbx-cap-2', segment: 'Atacado', productId: 'CAPTACAO-LOCAL', planId: 'PLN-CAPTACAO-LOCAL', direction: 'CASHOUT', settlementPattern: 'SINGLE_TRANSFER', scheme: 'STR', amount: 52000000.0, dueDate: '2027-01-15', time: '10:30', businessReference: 'CAP-CDI-2027-811', counterparty: 'PREV-INSTITUCIONAL', simReadbackPlan: true, simReadbackApproval: false, simReadbackBlocked: false, simSchemeFail: false, simAfterCutoff: false, lastOutcome: 'Pronto' },
+        { id: 'sbx-tvm-1', segment: 'Atacado', productId: 'TVM', planId: 'PLN-TVM', direction: 'CASHOUT', settlementPattern: 'SINGLE_TRANSFER', scheme: 'STR', amount: 68400000.0, dueDate: '2027-01-14', time: '14:28', businessReference: 'TVM-DEB-2027-410', counterparty: 'CETIP-B3-REGISTRO', simReadbackPlan: false, simReadbackApproval: true, simReadbackBlocked: false, simSchemeFail: false, simAfterCutoff: false, lastOutcome: 'Pronto' },
+        { id: 'sbx-deriv-1', segment: 'Atacado', productId: 'DERIVATIVOS', planId: 'PLN-DERIVATIVOS', direction: 'CASHOUT', settlementPattern: 'SINGLE_TRANSFER', scheme: 'STR', amount: 41200000.0, dueDate: '2027-01-14', time: '14:32', businessReference: 'NDF-USD-2027-715', counterparty: 'EXPORTADORA-ATLANTICO', simReadbackPlan: false, simReadbackApproval: false, simReadbackBlocked: false, simSchemeFail: false, simAfterCutoff: false, lastOutcome: 'Pronto' },
+        { id: 'sbx-deriv-2', segment: 'Atacado', productId: 'DERIVATIVOS', planId: 'PLN-DERIVATIVOS', direction: 'CASHIN', settlementPattern: 'SINGLE_TRANSFER', scheme: 'STR', amount: 36800000.0, dueDate: '2027-01-15', time: '11:10', businessReference: 'NDF-USD-2027-716', counterparty: 'TRADING-AGRO-GLOBAL', simReadbackPlan: false, simReadbackApproval: false, simReadbackBlocked: false, simSchemeFail: false, simAfterCutoff: false, lastOutcome: 'Pronto' },
+        { id: 'sbx-cobr-1', segment: 'Varejo', productId: 'COBRANCA', planId: 'PLN-COBRANCA', direction: 'CASHIN', settlementPattern: 'IDENTIFIED_RECEIPTS', scheme: 'PIX', amount: 7450000.0, dueDate: '2027-01-14', time: '14:40', businessReference: 'LOTE-COBR-2027-901', counterparty: 'ARRECADACAO-PIX-01', simReadbackPlan: false, simReadbackApproval: false, simReadbackBlocked: false, simSchemeFail: false, simAfterCutoff: false, lastOutcome: 'Pronto' },
+        { id: 'sbx-cobr-2', segment: 'Varejo', productId: 'COBRANCA', planId: 'PLN-COBRANCA', direction: 'CASHIN', settlementPattern: 'IDENTIFIED_RECEIPTS', scheme: 'STR', amount: 6120000.0, dueDate: '2027-01-14', time: '14:44', businessReference: 'LOTE-COBR-2027-902', counterparty: 'LIQ-BOLETOS-CIP', simReadbackPlan: false, simReadbackApproval: false, simReadbackBlocked: false, simSchemeFail: false, simAfterCutoff: false, lastOutcome: 'Pronto' },
+        { id: 'sbx-consig-3', segment: 'Varejo', productId: 'CONSIGNADO', planId: 'PLN-CONSIGNADO-REP', direction: 'CASHIN', settlementPattern: 'IDENTIFIED_RECEIPTS', scheme: 'STR', amount: 9850000.0, dueDate: '2027-01-14', time: '14:50', businessReference: 'REP-CONSIG-2027-301', counterparty: 'DATAPREV-REPASSE', simReadbackPlan: false, simReadbackApproval: false, simReadbackBlocked: false, simSchemeFail: false, simAfterCutoff: false, lastOutcome: 'Pronto' },
+        { id: 'sbx-consig-4', segment: 'Varejo', productId: 'CONSIGNADO', planId: 'PLN-CONSIGNADO', direction: 'CASHOUT', settlementPattern: 'DIRECT_CASHOUT', scheme: 'PIX', amount: 6420000.0, dueDate: '2027-01-15', time: '10:20', businessReference: 'LOTE-CNSG-2027-302', counterparty: 'CONVENIO-CLT-SP', simReadbackPlan: true, simReadbackApproval: false, simReadbackBlocked: false, simSchemeFail: false, simAfterCutoff: false, lastOutcome: 'Pronto' },
+        { id: 'sbx-giro-7', segment: 'Atacado', productId: 'CAPITAL-GIRO', planId: 'PLN-ATACADO-GIRO-BPX', direction: 'CASHOUT', settlementPattern: 'DIRECT_CASHOUT', scheme: 'BOLEPIX', amount: 22500000.0, dueDate: '2027-01-14', time: '14:55', businessReference: 'CIB-BPX-2027-601', counterparty: 'REDE-ATACADISTA-BR', simReadbackPlan: false, simReadbackApproval: false, simReadbackBlocked: false, simSchemeFail: true, simAfterCutoff: false, lastOutcome: 'Pronto' },
+        { id: 'sbx-giro-8', segment: 'Atacado', productId: 'CAPITAL-GIRO', planId: 'PLN-ATACADO-GIRO', direction: 'CASHIN', settlementPattern: 'IDENTIFIED_RECEIPTS', scheme: 'STR', amount: 31800000.0, dueDate: '2027-01-15', time: '11:30', businessReference: 'CIB-GIRO-2027-602', counterparty: 'CORP-ALFA-IND', simReadbackPlan: false, simReadbackApproval: false, simReadbackBlocked: false, simSchemeFail: false, simAfterCutoff: false, lastOutcome: 'Pronto' },
+      ];
+      extraSandbox.forEach(sp => sandboxProfiles.push(sp));
+    }
 
     function loadHliqState() {
       try {

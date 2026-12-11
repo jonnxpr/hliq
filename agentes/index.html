@@ -60,7 +60,7 @@
     /* =========================================================================
        1. CATÁLOGO DE FERRAMENTAS OPCIONAIS DO HLIQ (PERMISSÕES) & TEMPLATES
        ========================================================================= */
-    const AGENTS_STORE_KEY = 'hliq_ia_agents_v3';
+    const AGENTS_STORE_KEY = 'hliq_ia_agents_v4';
 
     const TOOL_GROUPS = [
       {
@@ -221,8 +221,12 @@
       const st = baseHliq || loadHliqState();
       const derivObl = (st.obligations || []).find(o => o.obligationId === 'OBL-01JCVY6K2D01DV22');
       const derivRef = derivObl ? derivObl.references.businessReference : 'NDF-USD-2026-615';
-      const derivAmt = derivObl ? formatBRL(derivObl.amount.value) : formatBRL(780000);
+      const derivAmt = derivObl ? formatBRL(derivObl.amount.value) : formatBRL(9360000);
       const rodasCount = (st.obligations || []).filter(o => o.owner.productId === 'VEICULOS').length;
+      const rodasPortedCount = (st.obligations || []).filter(o => o.owner.productId === 'VEICULOS' && o.direction === 'CASHOUT' && o.status !== 'SETTLED' && o.status !== 'CANCELLED' && (o.portabilityFlag || /portad/i.test(o.delay?.reason || ''))).length;
+      const unidRes = (st.reserveEntries || []).filter(r => r.status === 'UNIDENTIFIED');
+      const unidResTotal = unidRes.reduce((a, r) => a + r.amount, 0);
+      const giroApprCount = (st.obligations || []).filter(o => o.owner.productId === 'CAPITAL-GIRO' && o.direction === 'CASHOUT' && o.readback?.state === 'PENDING' && o.readback?.type === 'APPROVAL').length;
 
       return {
         activeTab: 'agents',
@@ -251,7 +255,7 @@
               'Notificar produto Rodas',
             ],
             lastRunAt: 'Hoje · 14:15',
-            lastRunSummary: 'Monitoramento ativo (1 elegível)',
+            lastRunSummary: `Monitoramento ativo (${rodasPortedCount} elegível(is))`,
             runsCount: 14,
           },
           {
@@ -271,7 +275,7 @@
               'Notificar Mesa CIB e cliente',
             ],
             lastRunAt: 'Hoje · 11:37',
-            lastRunSummary: '1 notificação enviada (NDF-USD-2026-615)',
+            lastRunSummary: `1 notificação enviada (${derivRef})`,
             runsCount: 9,
           },
           {
@@ -292,7 +296,7 @@
               'Submeter vínculo para aprovação',
             ],
             lastRunAt: 'Hoje · 13:45',
-            lastRunSummary: 'Aguardando próximo ciclo',
+            lastRunSummary: `${unidRes.length} entradas sem vínculo (${formatBRL(unidResTotal)})`,
             runsCount: 22,
           },
           {
@@ -314,7 +318,7 @@
               'Notificar Mesa Atacado',
             ],
             lastRunAt: 'Hoje · 12:30',
-            lastRunSummary: '2 alçadas em observação',
+            lastRunSummary: `${giroApprCount} alçada(s) em observação`,
             runsCount: 6,
           },
         ],
@@ -400,7 +404,7 @@
         owner: obl.owner.productId,
         detail,
       });
-      if (state.eventBus.length > 40) state.eventBus.length = 40;
+      if (state.eventBus.length > 120) state.eventBus.length = 120;
     }
 
     function showToast(message, tone = 'info') {
