@@ -858,6 +858,35 @@
        6. SHELL PRINCIPAL (SIDEBAR + TOPBAR)
        ========================================================================= */
     function renderShell(state) {
+      if (state.activeRoute === 'sandbox') {
+        const sbxProfiles = state.sandboxProfiles || [];
+        const app = document.getElementById('app');
+        app.innerHTML = `
+          <div class="flex-1 min-w-0 w-full flex flex-col min-h-screen bg-canvas">
+            <header class="sticky top-0 z-30 bg-white border-b border-borderLight">
+              <div class="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+                <div class="flex items-center gap-2.5 shrink-0">
+                  <div class="w-8 h-8 rounded-lg bg-navy-900 flex items-center justify-center shrink-0">
+                    <svg class="w-4 h-4 text-white" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13 2L3 14h7l-1 8 10-12h-7l1-8z"/></svg>
+                  </div>
+                  <div>
+                    <div class="font-display font-bold text-sm text-navy-900 leading-none">HLIQ Sandbox</div>
+                    <div class="text-[11px] text-slate-500 mt-0.5">Simulador de Liquidações</div>
+                  </div>
+                </div>
+
+                <button type="button" onclick="toggleContinuousSandboxDispatch()" aria-pressed="${sandboxContinuousDispatch ? 'true' : 'false'}" ${sbxProfiles.length === 0 ? 'disabled' : ''} class="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold disabled:opacity-40 transition cursor-pointer shrink-0 ${sandboxContinuousDispatch ? 'bg-semRed-text hover:opacity-90 text-white ring-2 ring-semRed-text/30' : 'bg-royal-600 hover:bg-royal-500 text-white'}">
+                  ${sandboxContinuousDispatch ? '<span class="w-2 h-2 rounded-full bg-white animate-pulse"></span><span>Disparar Todos · Ativo (Desativar)</span>' : `<span>Disparar Todos (${sbxProfiles.length})</span>`}
+                </button>
+              </div>
+            </header>
+
+            <main id="main-content" class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 min-w-0"></main>
+          </div>
+        `;
+        return;
+      }
+
       const isDashboard = state.activeRoute === 'dashboard';
       const isPlanos = state.activeRoute === 'planos';
       const isEventos = state.activeRoute === 'eventos';
@@ -3018,26 +3047,19 @@
     }
 
     function renderSandboxView(state) {
-      const profiles = filterSandboxProfiles(state.sandboxProfiles || [], state);
+      const profiles = state.sandboxProfiles || [];
       const varejoProfiles = profiles.filter(p => p.segment === 'Varejo');
       const atacadoProfiles = profiles.filter(p => p.segment === 'Atacado');
       const varejoGroups = groupSandboxByProduct(varejoProfiles);
       const atacadoGroups = groupSandboxByProduct(atacadoProfiles);
       const totalProductGroups = varejoGroups.length + atacadoGroups.length;
 
-      const obls = filterByGlobal(state.obligations, state);
+      const obls = state.obligations || [];
       const countPendingRb = obls.filter(o => o.readback?.state === 'PENDING').length;
       const countFailOrBlocked = obls.filter(o => o.phase === 'Fails' || o.status === 'BLOCKED_NOT_SETTLED' || o.status === 'NOT_SETTLED' || o.status === 'REJECTED' || o.delay?.isDelayed).length;
       const countSettledOrOk = obls.filter(o => o.status === 'SETTLED').length;
 
-      const logs = (state.sandboxLogs || []).filter(log => {
-        if (state.directionFilter && state.directionFilter !== 'ALL' && log.direction !== state.directionFilter) return false;
-        const plan = state.plans.find(pl => pl.identification.planId === log.planId);
-        if (state.segmentFilter !== 'Todos' && plan && plan.segment !== state.segmentFilter) return false;
-        const q = (state.searchQuery || '').trim().toLowerCase();
-        if (!q) return true;
-        return [log.productId, labelProduct(log.productId), log.planId, log.obligationId, log.detail, log.phase].join(' ').toLowerCase().includes(q);
-      });
+      const logs = state.sandboxLogs || [];
 
       const renderObligationItem = (p) => {
         const flags = [];
@@ -3166,19 +3188,6 @@
 
       return `
         <div class="space-y-6">
-          <!-- Cabeçalho -->
-          <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
-            <div>
-              <h1 class="font-display text-xl sm:text-2xl font-bold text-navy-900 tracking-tight">Sandbox de Liquidação</h1>
-              <p class="text-xs text-slate-500 mt-0.5">Simule o envio de obrigações ao HLIQ e acompanhe a validação contra os planos ativos.</p>
-            </div>
-            <div class="flex flex-wrap items-center gap-2">
-              <button type="button" onclick="toggleContinuousSandboxDispatch()" aria-pressed="${sandboxContinuousDispatch ? 'true' : 'false'}" ${profiles.length === 0 ? 'disabled' : ''} class="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold disabled:opacity-40 transition cursor-pointer ${sandboxContinuousDispatch ? 'bg-semRed-text hover:opacity-90 text-white ring-2 ring-semRed-text/30' : 'bg-royal-600 hover:bg-royal-500 text-white'}">
-                ${sandboxContinuousDispatch ? '<span class="w-2 h-2 rounded-full bg-white animate-pulse"></span><span>Disparar Todos · Ativo (Desativar)</span>' : `<span>Disparar Todos (${profiles.length})</span>`}
-              </button>
-            </div>
-          </div>
-
           <!-- Canvas Principal com Linhas SVG Animadas -->
           <div id="sandbox-canvas" class="relative bg-white rounded-xl border border-borderLight p-4 sm:p-6 sandbox-dot-grid overflow-hidden">
             <svg id="sandbox-svg" class="hidden lg:block absolute inset-0 w-full h-full pointer-events-none z-0"></svg>
@@ -3325,7 +3334,7 @@
       let pathsHtml = '';
 
       const st = store.getState();
-      const visibleGroups = groupSandboxByProduct(filterSandboxProfiles(st.sandboxProfiles || [], st));
+      const visibleGroups = groupSandboxByProduct(st.sandboxProfiles || []);
       visibleGroups.forEach(group => {
         const cardEl = document.getElementById(`sbx-prod-${group.productId}`);
         const hdrEl = document.getElementById(`sbx-prod-hdr-${group.productId}`) || cardEl;
@@ -3674,7 +3683,7 @@
         stopContinuousSandboxDispatch(false);
         return;
       }
-      const initialIds = filterSandboxProfiles(store.getState().sandboxProfiles || [], store.getState()).map(p => p.id);
+      const initialIds = (store.getState().sandboxProfiles || []).map(p => p.id);
       if (initialIds.length === 0) return;
 
       sandboxContinuousDispatch = true;
@@ -3688,7 +3697,7 @@
           sandboxContinuousDispatch = false;
           break;
         }
-        const visibleIds = filterSandboxProfiles(store.getState().sandboxProfiles || [], store.getState()).map(p => p.id);
+        const visibleIds = (store.getState().sandboxProfiles || []).map(p => p.id);
         if (visibleIds.length === 0) {
           sandboxContinuousDispatch = false;
           renderApp(store.getState());
