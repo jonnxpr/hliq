@@ -841,8 +841,9 @@
       const isDashboard = state.activeRoute === 'dashboard';
       const isPlanos = state.activeRoute === 'planos';
       const isEventos = state.activeRoute === 'eventos';
-      const hideDirectionFilter = isDashboard || isPlanos || isEventos;
-      const hideSearchFilter = isDashboard || isEventos;
+      const isConciliacao = state.activeRoute === 'conciliacao';
+      const hideDirectionFilter = isDashboard || isPlanos || isEventos || isConciliacao;
+      const hideSearchFilter = isDashboard || isEventos || isConciliacao;
       const hasGlobalFilters = (!hideDirectionFilter && state.directionFilter && state.directionFilter !== 'ALL')
         || (!hideSearchFilter && Boolean((state.searchQuery || '').trim()))
         || (!hideSearchFilter && state.segmentFilter !== 'Todos');
@@ -1571,9 +1572,6 @@
           <div class="flex flex-wrap items-end justify-between gap-3">
             <div>
               <h1 class="font-display font-bold text-xl sm:text-2xl text-navy-900">Histórico de Eventos</h1>
-              <p class="text-xs text-slate-500 mt-0.5">
-                Linha do tempo de eventos emitidos pelo HLIQ · <span class="tabular-nums">${filtered.length.toLocaleString('pt-BR')}${hasLocalFilters ? ` de ${baseEvents.length.toLocaleString('pt-BR')}` : ''} registro(s)</span>
-              </p>
             </div>
             ${hasLocalFilters ? `
               <button type="button" onclick="clearEventosFilters()" class="px-3 py-1.5 rounded-lg border border-borderLight bg-white hover:bg-canvas text-xs font-semibold text-royal-600 transition cursor-pointer">
@@ -2463,14 +2461,16 @@
     }
 
     function renderConciliacaoView(state) {
-      const obls = filterByGlobal(state.obligations, state);
+      // Na tela de Conciliação e Readback todos os fluxos são exibidos por padrão (sem filtro de direção nem busca no header)
+      const concState = Object.assign({}, state, { directionFilter: 'ALL', searchQuery: '' });
+      const obls = filterByGlobal(state.obligations, concState);
       const summary = computeDirectionSummary(obls);
 
       const pendingReadbacks = obls
         .filter(o => o.readback && o.readback.state === 'PENDING')
         .sort((a, b) => b.amount.value - a.amount.value);
 
-      const reserve = filterReserveByGlobal(state.reserveEntries, state);
+      const reserve = filterReserveByGlobal(state.reserveEntries, concState);
       const openCashIn = obls.filter(o => o.direction === 'CASHIN' && o.status !== 'SETTLED' && o.status !== 'CANCELLED');
 
       return `
@@ -2480,7 +2480,7 @@
           </div>
 
           <!-- Gráfico de Barras Horizontais (Eixo X = R$, Eixo Y = Datas) -->
-          ${renderConciliacaoHorizontalBarChart(state, summary)}
+          ${renderConciliacaoHorizontalBarChart(concState, summary)}
 
           <!-- Readback (Obrigações pendentes de aprovação — Desembolso e Recebimento) -->
           ${(() => {
